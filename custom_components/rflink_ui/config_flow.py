@@ -15,6 +15,9 @@ from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.selector import (
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
     SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
@@ -490,7 +493,8 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                 return await self.async_step_monitor_detail()
             if user_input.get("action") == "monitor":
                 return await self.async_step_monitor()
-            expected = user_input.get("bits") or None
+            bits = user_input.get("bits")
+            expected = int(bits) if bits else None
             self._decode_bits = expected
         else:
             expected = self._decode_bits
@@ -566,7 +570,11 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                 {
                     vol.Optional(
                         "bits", description={"suggested_value": expected}
-                    ): vol.All(vol.Coerce(int), vol.Range(min=4, max=128)),
+                    ): NumberSelector(
+                        NumberSelectorConfig(
+                            min=4, max=128, step=1, mode=NumberSelectorMode.BOX
+                        )
+                    ),
                     vol.Required("action", default="decode"): vol.In(
                         {
                             "decode": self._txt("Decode again", "Décoder à nouveau"),
