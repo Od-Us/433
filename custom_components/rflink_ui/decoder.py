@@ -47,6 +47,8 @@ class DecodeResult:
     frames: int  # frames decoded with this hypothesis
     ratio: float  # long / short duration
     details: dict[str, str] = field(default_factory=dict)
+    # The frame is followed by a silence matching the protocol sync.
+    sync_ok: bool = False
 
     @property
     def hex(self) -> str:
@@ -60,7 +62,11 @@ class DecodeResult:
         if not self.frames:
             return 0.0
         share = self.repeats / self.frames
-        return share if self.repeats > 1 else share * 0.4
+        if self.repeats > 1:
+            return share
+        # Gateways often capture a single frame: trust it more when the
+        # sync silence also matches the protocol.
+        return share * (0.75 if self.sync_ok else 0.4)
 
 
 def _short_unit(values: list[int]) -> float:
@@ -74,23 +80,28 @@ def split_frames(pulses: list[int]) -> list[list[int]]:
 
     Pulses at odd positions are spaces (the sequence starts with a mark).
     """
+    return [frame for frame, _ in _split_with_gaps(pulses)]
+
+
+def _split_with_gaps(pulses: list[int]) -> list[tuple[list[int], int | None]]:
+    """Frames with the silence that ends them (None at the end of capture)."""
     if len(pulses) < MIN_FRAME_PULSES:
         return []
     gap = max(MIN_GAP_US, GAP_FACTOR * _short_unit(pulses))
-    frames: list[list[int]] = []
+    frames: list[tuple[list[int], int | None]] = []
     current: list[int] = []
     for index, value in enumerate(pulses):
         is_space = index % 2 == 1
         if is_space and value >= gap:
             if len(current) >= MIN_FRAME_PULSES:
-                frames.append(current)
+                frames.append((current, value))
             current = []
             continue
         if not current and is_space:
             continue  # a frame must start with a mark
         current.append(value)
     if len(current) >= MIN_FRAME_PULSES:
-        frames.append(current)
+        frames.append((current, None))
     return frames
 
 
@@ -133,8 +144,8 @@ def _decode_ppm_frame(frame: list[int]) -> tuple[str, float, float] | None:
     spaces = frame[1::2]
     if len(spaces) < MIN_FRAME_PULSES // 2:
         return None
-    # Marks must be (roughly) constant.
-    if max(marks) > 1.6 * median(marks):
+    # Marks must be (roughly) constant: the space carries the bit.
+    if min(marks) < 0.6 * max(marks[:-1] or marks):
         return None
     clusters = _two_clusters(spaces)
     if clusters is None:
@@ -146,12 +157,17 @@ def _decode_ppm_frame(frame: list[int]) -> tuple[str, float, float] | None:
 def _ev1527_details(bits: str) -> dict[str, str]:
     details: dict[str, str] = {}
     if len(bits) == 24:
-        details["ev1527_id"] = f"{int(bits[:20], 2):05X}"
+        device = int(bits[:20], 2)
+        button = int(bits[20:], 2)
+        details["ev1527_id"] = f"{device:05X}"
         details["ev1527_data"] = bits[20:]
+        # Identifier used by the RFLink EV1527 plugin: EV1527_<ID>_<button>.
+        details["rflink_id"] = f"EV1527_{device:06X}_{button}"
         trits = []
         for i in range(0, 24, 2):
             trits.append({"00": "0", "11": "1", "01": "F"}.get(bits[i : i + 2], "?"))
-        details["pt2262"] = "".join(trits)
+        if "?" not in trits:  # not every code is a valid PT2262 frame
+            details["pt2262"] = "".join(trits)
     return details
 
 
@@ -183,11 +199,14 @@ def decode(
 def _decode_aligned(
     pulses: list[int], expected_bits: int | None, methods: tuple[str, ...]
 ) -> list[DecodeResult]:
-    frames = split_frames(pulses)
+    frames = _split_with_gaps(pulses)
     results: list[DecodeResult] = []
     for method in methods:
         decoder = _decode_ppm_frame if method == METHOD_PPM else _decode_pwm_frame
-        decoded = [d for d in (decoder(f) for f in frames) if d is not None]
+        decoded = []
+        for frame, gap in frames:
+            if (result := decoder(frame)) is not None:
+                decoded.append((*result, gap))
         if expected_bits:
             decoded = [d for d in decoded if len(d[0]) == expected_bits]
         if not decoded:
@@ -199,11 +218,14 @@ def _decode_aligned(
         long_ = median(d[2] for d in same)
         ratio = long_ / short if short else 0.0
 
+        sync_ok = False
         if method == METHOD_EV1527:
             # Strict variant: ratio about 3 and 24 bits.
             if not 2.2 <= ratio <= 4.2 or len(bits) != 24:
                 continue
             details = _ev1527_details(bits)
+            # Sync: short mark then ~31 T of silence (accept 20..40 T).
+            sync_ok = any(d[3] is not None and 20 <= d[3] / short <= 40 for d in same)
         else:
             details = {}
         if method != METHOD_PPM:
@@ -219,6 +241,7 @@ def _decode_aligned(
                 frames=len(decoded),
                 ratio=round(ratio, 2),
                 details=details,
+                sync_ok=sync_ok,
             )
         )
 

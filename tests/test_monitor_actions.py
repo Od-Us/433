@@ -143,3 +143,37 @@ async def test_decode_ev1527_from_pulses(hass, mock_serial_connection):
         result["flow_id"], {"bits": 32, "action": "decode"}
     )
     assert "0x5A1B2C" not in result["description_placeholders"]["results"]
+
+
+REAL_EV1527 = (
+    "20;80;DEBUG;Pulses=50;Pulses(uSec)=990,240,240,930,900,240,240,930,240,930,"
+    "900,240,900,240,900,240,900,240,900,240,900,240,900,240,240,930,900,240,900,"
+    "240,900,240,240,930,240,930,240,930,900,240,240,930,900,240,240,930,240,930,"
+    "240,6990;"
+)
+
+
+async def test_decode_real_capture_and_create_device(hass, mock_serial_connection):
+    entry = await _setup(hass, {})
+    hub = entry.runtime_data.hub
+    hub.handle_line(REAL_EV1527)
+
+    result = await _open_monitor(hass, entry)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"level": "raw", "raw_mode": "off", "line": _seq(hub, REAL_EV1527)},
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"action": "decode"}
+    )
+    assert "EV1527_0A7F71_4" in result["description_placeholders"]["results"]
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"action": "add_device"}
+    )
+    assert result["step_id"] == "decode_add"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"name": "Portail", "device_type": "Switch"}
+    )
+    assert result["type"] == "create_entry"
+    assert entry.options["switches"] == {"EV1527_0A7F71_4": "Portail"}

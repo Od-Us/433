@@ -202,6 +202,7 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
         self._selected: dict[str, Any] | None = None
         self._command_prefill: str | None = None
         self._decode_bits: int | None = None
+        self._decoded_id: str | None = None
 
     def _load_options(self) -> None:
         if self.options:
@@ -493,6 +494,12 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                 return await self.async_step_monitor_detail()
             if user_input.get("action") == "monitor":
                 return await self.async_step_monitor()
+            if user_input.get("action") == "add_device" and self._decoded_id:
+                return await self.async_step_decode_add()
+            if user_input.get("action") == "command" and self._decoded_id:
+                _, device, button = self._decoded_id.rsplit("_", 2)
+                self._command_prefill = f"10;EV1527;{device};{button};ON;"
+                return await self.async_step_monitor_command()
             bits = user_input.get("bits")
             expected = int(bits) if bits else None
             self._decode_bits = expected
@@ -500,6 +507,10 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             expected = self._decode_bits
 
         results = decode(pulses, expected_bits=expected)
+        self._decoded_id = next(
+            (res.details["rflink_id"] for res in results if "rflink_id" in res.details),
+            None,
+        )
         count, size, gap = frames_summary(pulses)
         summary = self._txt(
             f"{len(pulses)} pulses · {count} frame(s) of {size} pulses",
@@ -541,11 +552,26 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             ]
             details = res.details
             if "ev1527_id" in details:
-                lines.append(
+                line = (
                     f"- EV1527 : ID `{details['ev1527_id']}`, "
                     + self._txt("data", "données")
-                    + f" `{details['ev1527_data']}` · PT2262 : `{details['pt2262']}`"
+                    + f" `{details['ev1527_data']}`"
                 )
+                if "pt2262" in details:
+                    line += f" · PT2262 : `{details['pt2262']}`"
+                lines.append(line)
+            if rflink_id := details.get("rflink_id"):
+                line = (
+                    "- " + self._txt("RFLink id", "ID RFLink") + f" : **`{rflink_id}`**"
+                )
+                if owner := id_index(self.options).get(rflink_id):
+                    name = device_config_name(
+                        self.options[owner[0]][owner[1]], owner[1]
+                    )
+                    line += self._txt(
+                        f" (already configured: {name})", f" (déjà configuré : {name})"
+                    )
+                lines.append(line)
             if "inverted_hex" in details:
                 lines.append(
                     "- "
@@ -578,6 +604,7 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                     vol.Required("action", default="decode"): vol.In(
                         {
                             "decode": self._txt("Decode again", "Décoder à nouveau"),
+                            **self._decode_actions(),
                             "detail": self._txt(
                                 "Back to the signal details", "Retour au détail"
                             ),
@@ -589,6 +616,54 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                 }
             ),
             description_placeholders={"summary": summary, "results": text},
+        )
+
+    def _decode_actions(self) -> dict[str, str]:
+        """Actions offered for a decoded EV1527 code."""
+        if not self._decoded_id:
+            return {}
+        _, device, button = self._decoded_id.rsplit("_", 2)
+        actions = {}
+        if self._decoded_id not in id_index(self.options):
+            actions["add_device"] = self._txt(
+                f"Create the device {self._decoded_id}",
+                f"Créer l'appareil {self._decoded_id}",
+            )
+        actions["command"] = self._txt(
+            f"Create the command 10;EV1527;{device};{button};ON; (to check)",
+            f"Créer la commande 10;EV1527;{device};{button};ON; (à vérifier)",
+        )
+        return actions
+
+    async def async_step_decode_add(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Create a device with the RFLink id found by the decoder."""
+        device_id = self._decoded_id or ""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            name = (user_input.get("name") or "").strip()
+            if self._configured(device_id):
+                errors["base"] = "already_configured"
+            elif not name:
+                errors["name"] = "missing_name"
+            else:
+                self._temp_device_id = device_id
+                self._temp_name = name
+                return await self._async_route_type(user_input["device_type"])
+
+        return self.async_show_form(
+            step_id="decode_add",
+            data_schema=vol.Schema(
+                {
+                    vol.Required("name"): str,
+                    vol.Required("device_type", default="Switch"): vol.In(
+                        ["Switch", "Binary Sensor", "Light", "Cover", "Event"]
+                    ),
+                }
+            ),
+            description_placeholders={"device_id": device_id},
+            errors=errors,
         )
 
     def _command_devices(self) -> dict[str, str]:

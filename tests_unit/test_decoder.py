@@ -109,3 +109,25 @@ def test_sequence_starting_with_a_space():
     pulses = [5000] + ev1527(CODE)[2:]  # starts with a silence
     best = dec.decode(pulses)[0]
     assert best.bits == CODE and best.method == dec.METHOD_EV1527
+
+
+# Real capture of an RFLink gateway, known to be EV1527_0A7F71_4.
+REAL_EV1527 = (
+    "990,240,240,930,900,240,240,930,240,930,900,240,900,240,900,240,900,240,"
+    "900,240,900,240,900,240,240,930,900,240,900,240,900,240,240,930,240,930,"
+    "240,930,900,240,240,930,900,240,240,930,240,930,240,6990"
+)
+
+
+def test_real_single_frame_ev1527():
+    pulses = [int(v) for v in REAL_EV1527.split(",")]
+    results = dec.decode(pulses)
+    best = results[0]
+    assert best.method == dec.METHOD_EV1527
+    assert best.hex == "A7F714"
+    assert best.details["rflink_id"] == "EV1527_0A7F71_4"
+    assert best.sync_ok and best.confidence >= 0.7
+    # Not mistaken for pulse distance coding (marks are not constant)
+    assert all(r.method != dec.METHOD_PPM for r in results)
+    # Invalid PT2262 codes are not shown
+    assert "pt2262" not in best.details
