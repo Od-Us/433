@@ -94,9 +94,10 @@
       },
       "settings": {
         "title": "Réglages de la passerelle",
-        "description": "Chaque commande RF est envoyée ce nombre de fois (la passerelle accuse réception de chacune). Augmentez la valeur si certains récepteurs ratent des commandes.",
+        "description": "**Répétitions du signal** : chaque commande RF est envoyée ce nombre de fois (la passerelle accuse réception de chacune). Augmentez la valeur si certains récepteurs ratent des commandes.\n\n**Émetteur ESPHome** (facultatif) : action Home Assistant d'un appareil ESPHome qui appelle `remote_transmitter.transmit_raw` avec un paramètre texte `code` (`330,-1080,...` : impulsions > 0, silences < 0, en µs). Sert à réémettre les signaux que le firmware RFLink ne sait pas envoyer. Actions ESPHome trouvées : {candidates}",
         "data": {
-          "repeats": "Répétitions du signal"
+          "repeats": "Répétitions du signal",
+          "esphome_action": "Action d'émission ESPHome (ex. esphome.rf433_esp8266_send_raw)"
         }
       },
       "select_sensor_type": {
@@ -182,6 +183,16 @@
           "name": "Nom",
           "device_type": "Type d'appareil"
         }
+      },
+      "esp_button": {
+        "title": "Émettre via ESPHome",
+        "description": "Trame à émettre ({source}), {count} durées, via `{action}` :\n\n{code}\n\nCochez **Tester** et validez pour l'envoyer une fois maintenant ; décochez-le pour créer une entité **bouton** qui l'émet.\n\n{result}",
+        "data": {
+          "name": "Nom du bouton",
+          "device": "Appareil",
+          "device_name": "Nom du nouvel appareil",
+          "test": "Tester (envoyer maintenant, sans créer)"
+        }
       }
     },
     "error": {
@@ -193,7 +204,8 @@
       "alias_conflict": "Cet ID est déjà utilisé par un autre appareil.",
       "missing_name": "Veuillez saisir un nom.",
       "debug_failed": "La passerelle n'a pas accepté la commande du mode debug.",
-      "invalid_command": "Commande invalide : format attendu 10;protocole;id;switch;commande;"
+      "invalid_command": "Commande invalide : format attendu 10;protocole;id;switch;commande;",
+      "esphome_action_unknown": "Action inconnue : vérifiez son nom (domaine.action) et que l'appareil ESPHome est en ligne."
     },
     "abort": {
       "already_configured": "Cet appareil est déjà configuré.",

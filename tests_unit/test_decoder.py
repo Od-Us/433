@@ -208,3 +208,48 @@ def test_id20_tail_bit_one():
     assert best.bits == bits
     assert best.details["command"] == "7"
     assert best.details["name_fr"] == "lumière couleur plus chaude"
+
+
+def _replay(signed, repeats=3, gap=10000):
+    """What a receiver gets when ESPHome repeats the frame."""
+    seq = []
+    for _ in range(repeats):
+        seq += [abs(v) for v in signed] + [gap]
+    return seq
+
+
+def test_encode_roundtrip_all_methods():
+    # Real fan capture -> clean frame -> decodes to the same bits
+    from pathlib import Path
+
+    raw = (Path(__file__).parent / "fan_light_toggle.txt").read_text().strip()
+    pulses = [int(v) for v in raw.split("=")[-1].strip(";").split(",")]
+    best = dec.decode(pulses)[0]
+    clean = dec.encode_result(best)
+    assert len(clean) == 59 and clean[0] > 0 and clean[-1] > 0
+    assert all(abs(v) % 10 == 0 for v in clean)
+    again = dec.decode(_replay(clean))[0]
+    assert again.method == dec.METHOD_ID20_CMD and again.bits == best.bits
+
+    # EV1527 real capture
+    real = [int(v) for v in REAL_EV1527.split(",")]
+    best = dec.decode(real)[0]
+    again = dec.decode(_replay(dec.encode_result(best)))[0]
+    assert again.details["rflink_id"] == "EV1527_0A7F71_4"
+
+    # Pulse distance
+    bits = "100110100011110000101101" + "010011001010"
+    best = next(r for r in dec.decode(ppm(bits)) if r.method == dec.METHOD_PPM)
+    again = dec.decode(_replay(dec.encode_result(best), gap=9000))
+    assert any(r.method == dec.METHOD_PPM and r.bits == bits for r in again)
+
+
+def test_raw_capture_frame_and_code():
+    from pathlib import Path
+
+    raw = (Path(__file__).parent / "fan_light_toggle.txt").read_text().strip()
+    pulses = [int(v) for v in raw.split("=")[-1].strip(";").split(",")]
+    frame = dec.raw_capture_frame(pulses)
+    assert len(frame) == 59 and frame[0] > 0 and frame[1] < 0 and frame[-1] > 0
+    assert dec.esphome_code([330, -1080, 330]) == "330,-1080,330"
+    assert dec.decode(_replay(frame))[0].bits.endswith("1001100110")

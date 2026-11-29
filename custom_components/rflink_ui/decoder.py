@@ -88,6 +88,9 @@ class DecodeResult:
     # The frame is followed by a silence matching the protocol sync, or the
     # frame carries a check that passed.
     sync_ok: bool = False
+    long: int = 0  # estimated long duration (µs)
+    mark: int = 0  # mark duration (pulse distance coding)
+    frame: list[int] = field(default_factory=list)  # one received frame
 
     @property
     def hex(self) -> str:
@@ -263,10 +266,10 @@ def _decode_aligned(
             METHOD_PPM: _decode_ppm_frame,
             METHOD_ID20_CMD: _decode_pwm_frame_with_tail,
         }.get(method, _decode_pwm_frame)
-        decoded: list[tuple[str, float, float, int | None]] = []
+        decoded: list[tuple[str, float, float, int | None, list[int]]] = []
         for frame, gap in frames:
             if (result := decoder(frame)) is not None:
-                decoded.append((*result, gap))
+                decoded.append((*result, gap, frame))
         if expected_bits:
             decoded = [d for d in decoded if len(d[0]) == expected_bits]
         if not decoded:
@@ -319,6 +322,9 @@ def _decode_aligned(
                 ratio=round(ratio, 2),
                 details=details,
                 sync_ok=sync_ok,
+                long=round(long_),
+                mark=round(median(v for d in same for v in d[4][0::2])),
+                frame=list(next((d[4] for d in decoded if d[0] == bits), same[0][4])),
             )
         )
 
@@ -334,3 +340,58 @@ def frames_summary(pulses: list[int]) -> tuple[int, int, float | None]:
     threshold = max(MIN_GAP_US, GAP_FACTOR * _short_unit(pulses))
     gaps = [v for i, v in enumerate(pulses) if i % 2 == 1 and v >= threshold]
     return len(frames), size, (median(gaps) / 1000 if gaps else None)
+
+
+# ---------------------------------------------------------------------------
+# Re-emission (ESPHome remote_transmitter.transmit_raw format)
+# ---------------------------------------------------------------------------
+
+
+def _round10(value: float) -> int:
+    return int(round(value / 10) * 10)
+
+
+def to_signed(frame: list[int]) -> list[int]:
+    """Mark/space durations as ESPHome raw code: marks > 0, spaces < 0.
+
+    The frame must start with a mark. A trailing space is dropped: the wait
+    between repeats of the transmitter separates the frames.
+    """
+    signed = [v if i % 2 == 0 else -v for i, v in enumerate(frame)]
+    if signed and signed[-1] < 0:
+        signed.pop()
+    return signed
+
+
+def encode_result(result: DecodeResult) -> list[int]:
+    """Clean frame re-built from the decoded bits, with regular durations."""
+    short, long_ = _round10(result.unit), _round10(result.long)
+    pulses: list[int] = []
+    if result.method == METHOD_PPM:
+        mark = _round10(result.mark)
+        for bit in result.bits:
+            pulses += [mark, -(long_ if bit == "1" else short)]
+        pulses.append(mark)  # final mark ending the last space
+        return pulses
+    for bit in result.bits:
+        pulses += [long_, -short] if bit == "1" else [short, -long_]
+    if result.method == METHOD_EV1527:
+        pulses.append(short)  # sync mark, the 31 T silence is the repeat wait
+    if pulses and pulses[-1] < 0:
+        pulses.pop()  # last bit's space merges with the gap between frames
+    return pulses
+
+
+def raw_capture_frame(pulses: list[int]) -> list[int]:
+    """A complete frame of a capture, as received (first one is often cut)."""
+    frames = split_frames(pulses)
+    if not frames:
+        return to_signed(pulses if len(pulses) % 2 else pulses[1:])
+    size = Counter(len(f) for f in frames).most_common(1)[0][0]
+    complete = [f for f in frames if len(f) == size]
+    return to_signed(complete[1] if len(complete) > 1 else complete[0])
+
+
+def esphome_code(pulses: list[int]) -> str:
+    """``330,-1080,...`` string for an ESPHome transmit_raw action."""
+    return ",".join(str(v) for v in pulses)

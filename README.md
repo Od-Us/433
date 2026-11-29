@@ -106,6 +106,7 @@ Once configured, click **Configure** on the integration card to:
   - A filter keeps only the lines containing a text.
   - **Select a line** to see its details: decoded fields and the **complete pulse sequence** (every value, with count, min, max and total duration). The complete line is shown in a text field, ready to copy.
   - From the details of a line containing pulses, **try to decode it**: the sequence is split into frames on long silences and decoded as EV1527 / PT2262 (pulse width ~1:3, 24 bits read as 20-bit ID + 4 data bits and as 12 PT2262 tri-state codes), a 30-bit format (pulse width ~1:3: 20-bit ID, 4 check bits equal to the inverse of the 4-bit command, a 01/10 pair, the command; undocumented, checked bit by bit), generic pulse width or pulse distance coding (weather sensors). Identical repeats are counted to give a confidence (a single frame followed by the expected sync silence is also trusted); the expected number of bits can be imposed. For an EV1527 code, the RFLink id is shown (e.g. `EV1527_0A7F71_4`: 20-bit ID padded to 6 hex digits, 4 data bits as the button) and the device or the matching command can be created directly.
+  - **ESPHome transmitter** (for signals the RFLink firmware cannot send): set the Home Assistant action of an ESPHome node in *Gateway settings* (an action calling `remote_transmitter.transmit_raw` with a `code` text parameter, e.g. `esphome.rf433_esp8266_send_raw`, see below). Then, from the details of a pulse line, *re-emit the capture* as received, or from a decoding, *emit the best result*: a clean frame rebuilt from the decoded bits with regular durations. Each can be **tested** before creating a **button** entity.
   - From the details, **create a command to re-emit**: a **button** entity that sends the `10;...;` command, attached to a new device (virtual remote) or to a device already configured. The command is pre-filled for recognised command packets and for commands sent by Home Assistant; raw pulses cannot be re-emitted by the standard RFLink firmware. Command buttons are removed from *Remove a device*.
 - **Gateway settings**: Number of times each RF command is sent (1–10).
 - **Edit a device**: change the name, the **additional IDs** and the type settings (cover direction, light type, binary sensor class and off delay). Changes are applied to the live entities, without removing them: their state never goes through `unavailable`, so automations are not triggered.
@@ -255,4 +256,35 @@ We use [Ruff](https://beta.ruff.rs/docs/) and [Black](https://github.com/psf/bla
   black custom_components/
   ```
 
+## 📡 ESPHome transmitter
+
+RF433Link calls the configured action with `code` = `330,-1080,330,...` (µs, marks positive, spaces negative). Minimal ESPHome configuration:
+
+```yaml
+remote_transmitter:
+  pin: GPIO4
+  carrier_duty_percent: 100%
+
+api:
+  actions:
+    - action: send_raw
+      variables:
+        code: string
+      then:
+        - remote_transmitter.transmit_raw:
+            code: !lambda |-
+              std::vector<int32_t> pulses;
+              std::string item;
+              for (char c : code) {
+                if (c == ',') { if (!item.empty()) { pulses.push_back(atoi(item.c_str())); item.clear(); } }
+                else if (c != ' ') item += c;
+              }
+              if (!item.empty()) pulses.push_back(atoi(item.c_str()));
+              return pulses;
+            repeat:
+              times: 10
+              wait_time: 10ms
+```
+
+The wait between repeats is the silence between frames: frames sent by RF433Link end on their last mark.
 

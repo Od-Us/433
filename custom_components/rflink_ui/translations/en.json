@@ -94,9 +94,10 @@
       },
       "settings": {
         "title": "Gateway settings",
-        "description": "Each RF command is sent this many times (the gateway acknowledges each one). Increase it if some receivers miss commands.",
+        "description": "**Signal repetitions**: each RF command is sent this many times (the gateway acknowledges each one). Increase it if some receivers miss commands.\n\n**ESPHome transmitter** (optional): Home Assistant action of an ESPHome node whose action calls `remote_transmitter.transmit_raw` with a `code` text parameter (`330,-1080,...`: marks > 0, spaces < 0, µs). Used to re-emit signals the RFLink firmware cannot send. ESPHome actions found: {candidates}",
         "data": {
-          "repeats": "Signal repetitions"
+          "repeats": "Signal repetitions",
+          "esphome_action": "ESPHome transmit action (e.g. esphome.rf433_esp8266_send_raw)"
         }
       },
       "select_sensor_type": {
@@ -182,6 +183,16 @@
           "name": "Name",
           "device_type": "Device type"
         }
+      },
+      "esp_button": {
+        "title": "Emit with ESPHome",
+        "description": "Frame to emit ({source}), {count} durations, through `{action}`:\n\n{code}\n\nTick **Test** and submit to send it once now; untick it to create a **button** entity that emits it.\n\n{result}",
+        "data": {
+          "name": "Button name",
+          "device": "Device",
+          "device_name": "New device name",
+          "test": "Test (send now, do not create)"
+        }
       }
     },
     "error": {
@@ -193,7 +204,8 @@
       "alias_conflict": "This ID is already used by another device.",
       "missing_name": "Please enter a name.",
       "debug_failed": "The gateway did not accept the debug mode command.",
-      "invalid_command": "Invalid command: expected 10;protocol;id;switch;command;"
+      "invalid_command": "Invalid command: expected 10;protocol;id;switch;command;",
+      "esphome_action_unknown": "Unknown action: check its name (domain.action) and that the ESPHome device is online."
     },
     "abort": {
       "already_configured": "This device is already configured.",

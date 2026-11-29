@@ -12,6 +12,7 @@ from homeassistant import config_entries
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass
 from homeassistant.const import CONF_PORT
 from homeassistant.core import callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.selector import (
@@ -28,7 +29,9 @@ from homeassistant.helpers.selector import (
 from homeassistant.util import dt as dt_util
 
 from .binary_sensor import _detect_device_class
+from .button import async_send_esphome
 from .const import (
+    CONF_ESPHOME_ACTION,
     CONF_REPEATS,
     DEFAULT_REPEATS,
     DEFAULT_TITLE,
@@ -43,6 +46,7 @@ from .const import (
     OPT_SETTINGS,
     OPT_SWITCHES,
     SENSOR_UNIQUE_ID_PREFIX,
+    TRANSPORT_ESPHOME,
     UNIQUE_ID_PREFIXES,
     device_config_name,
 )
@@ -52,7 +56,10 @@ from .decoder import (
     METHOD_PPM,
     METHOD_PWM,
     decode,
+    encode_result,
+    esphome_code,
     frames_summary,
+    raw_capture_frame,
 )
 from .devices import (
     CONF_ALIASES,
@@ -204,6 +211,10 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
         self._command_prefill: str | None = None
         self._decode_bits: int | None = None
         self._decoded_id: str | None = None
+        self._decode_best: Any = None
+        self._esp_code = ""
+        self._esp_name = ""
+        self._esp_source = ""
 
     def _load_options(self) -> None:
         if self.options:
@@ -411,6 +422,12 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                 return await self.async_step_monitor_command()
             if user_input.get("action") == "decode":
                 return await self.async_step_monitor_decode()
+            if user_input.get("action") == "esp_raw":
+                pulses = pulse_values((self._selected or {}).get("fields") or {})
+                self._esp_code = esphome_code(raw_capture_frame(pulses))
+                self._esp_name = ""
+                self._esp_source = self._txt("raw capture", "capture brute")
+                return await self.async_step_esp_button()
             return await self.async_step_monitor()
 
         raw = entry.get("raw", "")
@@ -449,6 +466,11 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
         actions = {
             "back": self._txt("Back to the monitor", "Retour au moniteur"),
         }
+        if pulses and self._esphome_action():
+            actions["esp_raw"] = self._txt(
+                "Re-emit this capture with ESPHome (button entity)",
+                "Réémettre cette capture via ESPHome (entité bouton)",
+            )
         if pulses:
             actions["decode"] = self._txt(
                 "Try to decode the pulses (EV1527/PT2262, pulse width, distance)",
@@ -497,6 +519,20 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                 return await self.async_step_monitor()
             if user_input.get("action") == "add_device" and self._decoded_id:
                 return await self.async_step_decode_add()
+            if user_input.get("action") == "esp_decoded" and self._decode_best:
+                best = self._decode_best
+                self._esp_code = esphome_code(encode_result(best))
+                self._esp_name = (
+                    self._txt(
+                        best.details.get("name_en", ""), best.details.get("name_fr", "")
+                    )
+                    or f"0x{best.hex}"
+                )
+                self._esp_source = self._txt(
+                    f"clean frame rebuilt from 0x{best.hex}",
+                    f"trame propre reconstruite depuis 0x{best.hex}",
+                )
+                return await self.async_step_esp_button()
             if user_input.get("action") == "command" and self._decoded_id:
                 _, device, button = self._decoded_id.rsplit("_", 2)
                 self._command_prefill = f"10;EV1527;{device};{button};ON;"
@@ -508,6 +544,7 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             expected = self._decode_bits
 
         results = decode(pulses, expected_bits=expected)
+        self._decode_best = results[0] if results else None
         self._decoded_id = next(
             (res.details["rflink_id"] for res in results if "rflink_id" in res.details),
             None,
@@ -640,11 +677,16 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
         )
 
     def _decode_actions(self) -> dict[str, str]:
-        """Actions offered for a decoded EV1527 code."""
+        """Actions offered for a decoded code."""
+        actions: dict[str, str] = {}
+        if self._decode_best and self._esphome_action():
+            actions["esp_decoded"] = self._txt(
+                f"Emit the best result (0x{self._decode_best.hex}) with ESPHome",
+                f"Émettre le meilleur résultat (0x{self._decode_best.hex}) via ESPHome",
+            )
         if not self._decoded_id:
-            return {}
+            return actions
         _, device, button = self._decoded_id.rsplit("_", 2)
-        actions = {}
         if self._decoded_id not in id_index(self.options):
             actions["add_device"] = self._txt(
                 f"Create the device {self._decoded_id}",
@@ -684,6 +726,91 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                 }
             ),
             description_placeholders={"device_id": device_id},
+            errors=errors,
+        )
+
+    async def async_step_esp_button(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Create a button emitting the selected frame with ESPHome."""
+        errors: dict[str, str] = {}
+        choices = self._command_devices()
+        result_text = ""
+        values = {"name": self._esp_name, "device": "new", "device_name": ""}
+
+        if user_input is not None:
+            values = {
+                "name": (user_input.get("name") or "").strip(),
+                "device": user_input.get("device", "new"),
+                "device_name": (user_input.get("device_name") or "").strip(),
+            }
+            if user_input.get("test"):
+                try:
+                    await async_send_esphome(
+                        self.hass, self._esphome_action(), self._esp_code
+                    )
+                except HomeAssistantError as err:
+                    result_text = f"❌ {err}"
+                else:
+                    result_text = self._txt(
+                        "✅ Sent. Did the device react? Submit again without "
+                        "*Test* to create the button.",
+                        "✅ Envoyé. L'appareil a-t-il réagi ? Validez à nouveau "
+                        "sans cocher *Tester* pour créer le bouton.",
+                    )
+            else:
+                if not values["name"]:
+                    errors["name"] = "missing_name"
+                if values["device"] == "new" and not values["device_name"]:
+                    errors["device_name"] = "missing_name"
+                if not errors:
+                    button_id = uuid.uuid4().hex[:10]
+                    config: dict[str, Any] = {
+                        "name": values["name"],
+                        "transport": TRANSPORT_ESPHOME,
+                        "code": self._esp_code,
+                    }
+                    target = values["device"]
+                    if target == "new":
+                        config["device_id"] = f"remote_{button_id}"
+                        config["device_name"] = values["device_name"]
+                    elif target.startswith("remote|"):
+                        _, device_id, remote_name = target.split("|", 2)
+                        config["device_id"] = device_id
+                        config["device_name"] = remote_name
+                    else:
+                        config["device_id"] = target.split("|", 1)[1]
+                    self.options[OPT_BUTTONS][button_id] = config
+                    return self._save()
+
+        count = self._esp_code.count(",") + 1 if self._esp_code else 0
+        preview = (
+            self._esp_code
+            if len(self._esp_code) <= 400
+            else (self._esp_code[:399] + "…")
+        )
+        return self.async_show_form(
+            step_id="esp_button",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        "name", description={"suggested_value": values["name"]}
+                    ): str,
+                    vol.Required("device", default=values["device"]): vol.In(choices),
+                    vol.Optional(
+                        "device_name",
+                        description={"suggested_value": values["device_name"]},
+                    ): str,
+                    vol.Optional("test", default=False): bool,
+                }
+            ),
+            description_placeholders={
+                "action": self._esphome_action() or "-",
+                "source": self._esp_source,
+                "count": str(count),
+                "code": f"```\n{preview}\n```",
+                "result": result_text,
+            },
             errors=errors,
         )
 
@@ -787,21 +914,55 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.ConfigFlowResult:
         """Gateway wide settings."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            self.options[OPT_SETTINGS] = {CONF_REPEATS: int(user_input[CONF_REPEATS])}
-            return self._save()
+            action = (user_input.get(CONF_ESPHOME_ACTION) or "").strip()
+            if action and (
+                "." not in action
+                or not self.hass.services.has_service(*action.split(".", 1))
+            ):
+                errors[CONF_ESPHOME_ACTION] = "esphome_action_unknown"
+            else:
+                settings = {CONF_REPEATS: int(user_input[CONF_REPEATS])}
+                if action:
+                    settings[CONF_ESPHOME_ACTION] = action
+                self.options[OPT_SETTINGS] = settings
+                return self._save()
 
         current = self.options[OPT_SETTINGS].get(CONF_REPEATS, DEFAULT_REPEATS)
+        # Offer the ESPHome actions that look like raw transmitters.
+        candidates = sorted(
+            f"esphome.{name}"
+            for name in self.hass.services.async_services().get("esphome", {})
+            if "send" in name or "transmit" in name or "raw" in name
+        )
         return self.async_show_form(
             step_id="settings",
             data_schema=vol.Schema(
                 {
                     vol.Required(CONF_REPEATS, default=current): vol.All(
                         vol.Coerce(int), vol.Range(min=1, max=10)
-                    )
+                    ),
+                    vol.Optional(
+                        CONF_ESPHOME_ACTION,
+                        description={"suggested_value": self._esphome_action()},
+                    ): SelectSelector(
+                        SelectSelectorConfig(
+                            options=candidates,
+                            custom_value=True,
+                            mode=SelectSelectorMode.DROPDOWN,
+                        )
+                    ),
                 }
             ),
+            description_placeholders={
+                "candidates": ", ".join(candidates) or "-",
+            },
+            errors=errors,
         )
+
+    def _esphome_action(self) -> str | None:
+        return self.options[OPT_SETTINGS].get(CONF_ESPHOME_ACTION)
 
     # ------------------------------------------------------- learning mode
 
@@ -1342,6 +1503,8 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             label = self._txt("Command", "Commande")
             name = cfg.get("name", button_id) if isinstance(cfg, dict) else button_id
             command = cfg.get("command", "") if isinstance(cfg, dict) else ""
+            if isinstance(cfg, dict) and cfg.get("transport") == TRANSPORT_ESPHOME:
+                command = "ESPHome"
             choices[f"[cmd] {button_id}"] = f"{name} ({label}, {command})"
         if not choices:
             return self.async_abort(reason="no_configured_devices")

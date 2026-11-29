@@ -27,6 +27,11 @@ DEVICE_OPTION_KEYS = (
 )
 
 CONF_REPEATS = "repeats"
+# Home Assistant action of an ESPHome node transmitting raw codes
+# (remote_transmitter.transmit_raw), e.g. esphome.rf433_esp8266_send_raw.
+CONF_ESPHOME_ACTION = "esphome_action"
+ESPHOME_CODE_FIELD = "code"
+TRANSPORT_ESPHOME = "esphome"
 DEFAULT_REPEATS = 1
 
 # Unique id prefix of each entity kind (kept identical to previous releases so
