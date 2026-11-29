@@ -29,7 +29,25 @@ from statistics import median
 METHOD_EV1527 = "ev1527"
 METHOD_PWM = "pwm"
 METHOD_PPM = "ppm"
-METHODS = (METHOD_EV1527, METHOD_PWM, METHOD_PPM)
+# Pulse width ~1:3, 30 bits: 20-bit ID, then 4 check bits (inverse of the
+# command), a 01/10 pair and the 4-bit command. Undocumented protocol,
+# described from observed frames.
+METHOD_ID20_CMD = "id20_cmd"
+METHODS = (METHOD_EV1527, METHOD_ID20_CMD, METHOD_PWM, METHOD_PPM)
+
+
+def _invert(bits: str) -> str:
+    return "".join("1" if b == "0" else "0" for b in bits)
+
+
+def id20_cmd_check(bits: str) -> bool:
+    """30 bits whose check nibble and pair are consistent."""
+    return (
+        len(bits) == 30
+        and bits[20:24] == _invert(bits[26:30])
+        and bits[24:26] in ("01", "10")
+    )
+
 
 MIN_FRAME_PULSES = 16
 MIN_GAP_US = 2500
@@ -47,7 +65,8 @@ class DecodeResult:
     frames: int  # frames decoded with this hypothesis
     ratio: float  # long / short duration
     details: dict[str, str] = field(default_factory=dict)
-    # The frame is followed by a silence matching the protocol sync.
+    # The frame is followed by a silence matching the protocol sync, or the
+    # frame carries a check that passed.
     sync_ok: bool = False
 
     @property
@@ -191,7 +210,9 @@ def decode(
             ):
                 best[result.method] = result
     results = list(best.values())
-    results.sort(key=lambda r: (r.confidence, r.repeats, r.method == METHOD_EV1527))
+    # Structured hypotheses (sync or check verified) before generic ones.
+    priority = {METHOD_ID20_CMD: 3, METHOD_EV1527: 2, METHOD_PWM: 1, METHOD_PPM: 0}
+    results.sort(key=lambda r: (r.confidence, r.repeats, priority[r.method]))
     results.reverse()
     return results
 
@@ -203,7 +224,7 @@ def _decode_aligned(
     results: list[DecodeResult] = []
     for method in methods:
         decoder = _decode_ppm_frame if method == METHOD_PPM else _decode_pwm_frame
-        decoded = []
+        decoded: list[tuple[str, float, float, int | None]] = []
         for frame, gap in frames:
             if (result := decoder(frame)) is not None:
                 decoded.append((*result, gap))
@@ -219,7 +240,22 @@ def _decode_aligned(
         ratio = long_ / short if short else 0.0
 
         sync_ok = False
-        if method == METHOD_EV1527:
+        if method == METHOD_ID20_CMD:
+            # Keep the most frequent frame that passes the check.
+            valid = [b for b, _ in counts.most_common() if id20_cmd_check(b)]
+            if not valid or not 2.2 <= ratio <= 4.2:
+                continue
+            bits = valid[0]
+            repeats = counts[bits]
+            sync_ok = True  # 5 check bits passed (random match: 1 in 32)
+            details = {
+                "id20": f"{int(bits[:20], 2):05X}",
+                "command": str(int(bits[26:30], 2)),
+                "command_bits": bits[26:30],
+                "check_bits": bits[20:24],
+                "pair": bits[24:26],
+            }
+        elif method == METHOD_EV1527:
             # Strict variant: ratio about 3 and 24 bits.
             if not 2.2 <= ratio <= 4.2 or len(bits) != 24:
                 continue
@@ -228,8 +264,8 @@ def _decode_aligned(
             sync_ok = any(d[3] is not None and 20 <= d[3] / short <= 40 for d in same)
         else:
             details = {}
-        if method != METHOD_PPM:
-            inverted = "".join("1" if b == "0" else "0" for b in bits)
+        if method not in (METHOD_PPM, METHOD_ID20_CMD):
+            inverted = _invert(bits)
             details["inverted_hex"] = f"{int(inverted, 2):0{(len(bits) + 3) // 4}X}"
 
         results.append(

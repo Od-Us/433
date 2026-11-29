@@ -48,6 +48,7 @@ from .const import (
 )
 from .decoder import (
     METHOD_EV1527,
+    METHOD_ID20_CMD,
     METHOD_PPM,
     METHOD_PWM,
     decode,
@@ -526,6 +527,10 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                 "EV1527 / PT2262 (pulse width ~1:3)",
                 "EV1527 / PT2262 (largeur d'impulsion ~1:3)",
             ),
+            METHOD_ID20_CMD: self._txt(
+                "30 bits: 20-bit ID + checked command (pulse width ~1:3)",
+                "30 bits : ID 20 bits + commande vérifiée (largeur ~1:3)",
+            ),
             METHOD_PWM: self._txt(
                 "Pulse width (generic)", "Largeur d'impulsion (générique)"
             ),
@@ -560,6 +565,16 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                 if "pt2262" in details:
                     line += f" · PT2262 : `{details['pt2262']}`"
                 lines.append(line)
+            if "id20" in details:
+                lines.append(
+                    f"- ID `{details['id20']}` · "
+                    + self._txt("command", "commande")
+                    + f" **{details['command']}** (`{details['command_bits']}`) · "
+                    + self._txt("check", "vérification")
+                    + f" `{details['check_bits']}` ✓ · "
+                    + self._txt("pair", "paire")
+                    + f" `{details['pair']}`"
+                )
             if rflink_id := details.get("rflink_id"):
                 line = (
                     "- " + self._txt("RFLink id", "ID RFLink") + f" : **`{rflink_id}`**"

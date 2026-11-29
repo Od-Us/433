@@ -131,3 +131,51 @@ def test_real_single_frame_ev1527():
     assert all(r.method != dec.METHOD_PPM for r in results)
     # Invalid PT2262 codes are not shown
     assert "pt2262" not in best.details
+
+
+def id20_cmd(device_bits, command, pair="01", repeats=3, seed=7):
+    rnd = random.Random(seed)
+    j = lambda v: _round30(v + rnd.uniform(-60, 60))
+    cmd = format(command, "04b")
+    check = "".join("1" if b == "0" else "0" for b in cmd)
+    bits = device_bits + check + pair + cmd
+    pulses = []
+    for _ in range(repeats):
+        for bit in bits:
+            # 0: short mark (320-450) + long space; 1: long mark (1070-1250)
+            pulses += [j(1160), j(390)] if bit == "1" else [j(390), j(1160)]
+        pulses += [j(390), j(12000)]
+    return bits, pulses
+
+
+DEVICE20 = "01011010000110110010"  # 5A1B2
+
+
+def test_id20_command_with_check():
+    bits, pulses = id20_cmd(DEVICE20, 3)
+    best = dec.decode(pulses)[0]
+    assert best.method == dec.METHOD_ID20_CMD
+    assert best.bits == bits
+    assert best.details["id20"] == "5A1B2"
+    assert best.details["command"] == "3"
+    assert best.details["check_bits"] == "1100"
+    assert best.details["pair"] == "01"
+    assert best.confidence == 1.0
+
+
+def test_id20_single_frame_trusted_by_check():
+    _, pulses = id20_cmd(DEVICE20, 9, pair="10", repeats=1)
+    best = dec.decode(pulses)[0]
+    assert best.method == dec.METHOD_ID20_CMD
+    assert best.details["command"] == "9"
+    assert best.confidence == 0.75
+
+
+def test_id20_bad_check_rejected():
+    bits, _ = id20_cmd(DEVICE20, 3, repeats=2)
+    assert dec.id20_cmd_check(bits)
+    broken = bits[:20] + "0000" + bits[24:]
+    assert not dec.id20_cmd_check(broken)
+    assert not dec.id20_cmd_check(bits[:24] + "11" + bits[26:])
+    # EV1527 (24 bits) never matches this hypothesis
+    assert all(r.method != dec.METHOD_ID20_CMD for r in dec.decode(ev1527(CODE)))
