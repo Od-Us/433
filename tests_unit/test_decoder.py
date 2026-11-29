@@ -133,7 +133,7 @@ def test_real_single_frame_ev1527():
     assert "pt2262" not in best.details
 
 
-def id20_cmd(device_bits, command, pair="01", repeats=3, seed=7):
+def id20_cmd(device_bits, command, pair="01", repeats=3, seed=7, merged_tail=False):
     rnd = random.Random(seed)
     j = lambda v: _round30(v + rnd.uniform(-60, 60))
     cmd = format(command, "04b")
@@ -144,7 +144,11 @@ def id20_cmd(device_bits, command, pair="01", repeats=3, seed=7):
         for bit in bits:
             # 0: short mark (320-450) + long space; 1: long mark (1070-1250)
             pulses += [j(1160), j(390)] if bit == "1" else [j(390), j(1160)]
-        pulses += [j(390), j(12000)]
+        if merged_tail:
+            # Real remote: the space of the last bit is the frame gap.
+            pulses[-1] = j(6800)
+        else:
+            pulses += [j(390), j(12000)]
     return bits, pulses
 
 
@@ -179,3 +183,28 @@ def test_id20_bad_check_rejected():
     assert not dec.id20_cmd_check(bits[:24] + "11" + bits[26:])
     # EV1527 (24 bits) never matches this hypothesis
     assert all(r.method != dec.METHOD_ID20_CMD for r in dec.decode(ev1527(CODE)))
+
+
+def test_real_fan_remote_light_toggle():
+    """Real capture: the 30th bit is carried by the mark before the gap."""
+    from pathlib import Path
+
+    raw = (Path(__file__).parent / "fan_light_toggle.txt").read_text().strip()
+    pulses = [int(v) for v in raw.split("=")[-1].strip(";").split(",")]
+    best = dec.decode(pulses)[0]
+    assert best.method == dec.METHOD_ID20_CMD
+    assert best.bits == "000010011010110110111001100110"
+    assert best.details["id20"] == "09ADB"
+    assert best.bits[20:] == "1001100110"
+    assert best.details["name_fr"] == "lumière marche/arrêt"
+    assert best.repeats == 5 and best.confidence > 0.8
+
+
+def test_id20_tail_bit_one():
+    # Command ending with 1: the final mark is long.
+    bits, pulses = id20_cmd(DEVICE20, 7, repeats=3, merged_tail=True)
+    best = dec.decode(pulses)[0]
+    assert best.method == dec.METHOD_ID20_CMD
+    assert best.bits == bits
+    assert best.details["command"] == "7"
+    assert best.details["name_fr"] == "lumière couleur plus chaude"

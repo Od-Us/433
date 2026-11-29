@@ -569,7 +569,13 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                 lines.append(
                     f"- ID `{details['id20']}` · "
                     + self._txt("command", "commande")
-                    + f" **{details['command']}** (`{details['command_bits']}`) · "
+                    + f" **{details['command']}** (`{details['command_bits']}`)"
+                    + (
+                        f" = **{self._txt(details['name_en'], details['name_fr'])}**"
+                        if "name_en" in details
+                        else ""
+                    )
+                    + " · "
                     + self._txt("check", "vérification")
                     + f" `{details['check_bits']}` ✓ · "
                     + self._txt("pair", "paire")

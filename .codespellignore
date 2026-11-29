@@ -21,6 +21,7 @@ activez
 actualiser
 agir
 appareil
+arrêt
 aucune
 automatiquement
 autre
@@ -31,6 +32,7 @@ brut
 brutes
 capteur
 cette
+chaude
 codage
 commande
 confiance
@@ -38,6 +40,7 @@ configuré
 connaissez
 connectée
 converti
+couleur
 créer
 dans
 de
@@ -57,6 +60,10 @@ effacer
 entité
 entre
 envoyée
+faible
+favori
+forte
+froide
 générique
 hass
 hypothèse
@@ -71,6 +78,8 @@ les
 ligne
 lignes
 liste
+lumière
+marche
 moniteur
 météo
 niveau
@@ -84,6 +93,7 @@ partielle
 pas
 passerelle
 peut
+plus
 polarité
 pour
 protocoles
@@ -104,6 +114,7 @@ sait
 sans
 signaux
 sondes
+stop
 supplémentaire
 séparées
 séquence
@@ -116,6 +127,7 @@ trames
 télécommande
 une
 valeurs
+ventilateur
 virtuelle
 vous
 vérification

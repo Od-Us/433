@@ -36,6 +36,26 @@ METHOD_ID20_CMD = "id20_cmd"
 METHODS = (METHOD_EV1527, METHOD_ID20_CMD, METHOD_PWM, METHOD_PPM)
 
 
+# Commands of the DC ceiling fan remote using this format: (pair, command).
+ID20_COMMAND_NAMES: dict[tuple[str, int], tuple[str, str]] = {
+    **{
+        ("01", n): (f"fan speed {n + 1}", f"ventilateur vitesse {n + 1}")
+        for n in range(6)
+    },
+    ("01", 6): ("light colour colder", "lumière couleur plus froide"),
+    ("01", 7): ("light colour warmer", "lumière couleur plus chaude"),
+    ("01", 9): ("light brighter", "lumière plus forte"),
+    ("01", 10): ("favourite", "favori"),
+    ("01", 11): ("light dimmer", "lumière plus faible"),
+    ("10", 1): ("timer reset", "timer reset"),
+    ("10", 2): ("timer 4 h", "timer 4 h"),
+    ("10", 3): ("fan stop", "stop ventilateur"),
+    ("10", 4): ("timer 2 h", "timer 2 h"),
+    ("10", 5): ("timer 1 h", "timer 1 h"),
+    ("10", 6): ("light on/off", "lumière marche/arrêt"),
+}
+
+
 def _invert(bits: str) -> str:
     return "".join("1" if b == "0" else "0" for b in bits)
 
@@ -157,6 +177,22 @@ def _decode_pwm_frame(frame: list[int]) -> tuple[str, float, float] | None:
     return "".join(bits), short, long_
 
 
+def _decode_pwm_frame_with_tail(frame: list[int]) -> tuple[str, float, float] | None:
+    """Pulse width bits of the 30-bit format, last bit read from the final mark.
+
+    In some protocols the space of the last bit merges with the silence
+    between frames: only its mark is left (short = 0, long = 1).
+    """
+    decoded = _decode_pwm_frame(frame)
+    # Only when the frame is one bit short of the 30-bit format: otherwise
+    # the final mark is a separate sync pulse.
+    if decoded is None or len(frame) % 2 == 0 or len(decoded[0]) != 29:
+        return decoded
+    bits, short, long_ = decoded
+    last = frame[-1]
+    return bits + ("1" if abs(last - long_) < abs(last - short) else "0"), short, long_
+
+
 def _decode_ppm_frame(frame: list[int]) -> tuple[str, float, float] | None:
     """Bits of a pulse distance frame: (bits, short space, long space)."""
     marks = frame[0::2]
@@ -223,7 +259,10 @@ def _decode_aligned(
     frames = _split_with_gaps(pulses)
     results: list[DecodeResult] = []
     for method in methods:
-        decoder = _decode_ppm_frame if method == METHOD_PPM else _decode_pwm_frame
+        decoder = {
+            METHOD_PPM: _decode_ppm_frame,
+            METHOD_ID20_CMD: _decode_pwm_frame_with_tail,
+        }.get(method, _decode_pwm_frame)
         decoded: list[tuple[str, float, float, int | None]] = []
         for frame, gap in frames:
             if (result := decoder(frame)) is not None:
@@ -248,9 +287,11 @@ def _decode_aligned(
             bits = valid[0]
             repeats = counts[bits]
             sync_ok = True  # 5 check bits passed (random match: 1 in 32)
+            names = ID20_COMMAND_NAMES.get((bits[24:26], int(bits[26:30], 2)))
             details = {
                 "id20": f"{int(bits[:20], 2):05X}",
                 "command": str(int(bits[26:30], 2)),
+                **({"name_en": names[0], "name_fr": names[1]} if names else {}),
                 "command_bits": bits[26:30],
                 "check_bits": bits[20:24],
                 "pair": bits[24:26],
