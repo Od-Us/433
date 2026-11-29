@@ -27,6 +27,7 @@ if PKG not in sys.modules:
 protocol = importlib.import_module(f"{PKG}.protocol")
 hub = importlib.import_module(f"{PKG}.hub")
 devices = importlib.import_module(f"{PKG}.devices")
+decoder = importlib.import_module(f"{PKG}.decoder")
 
 
 @pytest.hookimpl(tryfirst=True)

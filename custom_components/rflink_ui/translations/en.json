@@ -166,6 +166,14 @@
           "device": "Device",
           "device_name": "New device name"
         }
+      },
+      "monitor_decode": {
+        "title": "Decoding attempt",
+        "description": "{summary}\n\nThe sequence is split into frames on long silences, each frame is decoded with several hypotheses, and identical repeats are counted: a code repeated identically is very likely right.\n\n{results}",
+        "data": {
+          "bits": "Expected number of bits (empty: any)",
+          "action": "Next"
+        }
       }
     },
     "error": {

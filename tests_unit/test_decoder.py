@@ -1,0 +1,111 @@
+"""Tests for the offline pulse decoder, on synthetic RFLink debug signals."""
+
+import random
+
+from conftest import decoder as dec
+
+
+def _round30(value):
+    # RFLink prints pulse durations in steps of ~30 µs
+    return int(round(value / 30) * 30)
+
+
+def ev1527(bits, t=350, repeats=5, jitter=60, seed=1):
+    rnd = random.Random(seed)
+    j = lambda v: _round30(v + rnd.uniform(-jitter, jitter))
+    pulses = [j(t), j(31 * t)]  # leading sync (seen mid-transmission)
+    for _ in range(repeats):
+        for bit in bits:
+            pulses += [j(3 * t), j(t)] if bit == "1" else [j(t), j(3 * t)]
+        pulses += [j(t), j(31 * t)]  # sync
+    return pulses
+
+
+def ppm(bits, mark=500, zero=1000, one=2000, repeats=4, seed=2):
+    rnd = random.Random(seed)
+    j = lambda v: _round30(v + rnd.uniform(-50, 50))
+    pulses = []
+    for _ in range(repeats):
+        for bit in bits:
+            pulses += [j(mark), j(one if bit == "1" else zero)]
+        pulses += [j(mark), j(9000)]
+    return pulses
+
+
+CODE = "010110100001101100101100"  # 0x5A1B2C
+
+
+def test_ev1527_decoded_with_id_and_data():
+    results = dec.decode(ev1527(CODE))
+    best = results[0]
+    assert best.method == dec.METHOD_EV1527
+    assert best.bits == CODE
+    assert best.hex == "5A1B2C"
+    assert best.repeats == 5 and best.frames == 5
+    assert 300 <= best.unit <= 400
+    assert 2.5 <= best.ratio <= 3.5
+    assert best.details["ev1527_id"] == "5A1B2"
+    assert best.details["ev1527_data"] == "1100"
+
+
+def test_pt2262_tristate():
+    # PT2262 trits 0=00, 1=11, F=01
+    trits = "0F1F0011FF10"
+    bits = "".join({"0": "00", "1": "11", "F": "01"}[t] for t in trits)
+    best = dec.decode(ev1527(bits))[0]
+    assert best.details["pt2262"] == trits
+
+
+def test_expected_bits_filter_and_generic_pwm():
+    # 1:2 ratio pulse width, 32 bits: not EV1527, generic PWM finds it
+    bits = "11001010111100000101010111001100"
+    rnd = random.Random(3)
+    pulses = []
+    for _ in range(3):
+        for b in bits:
+            pulses += [400, 800] if b == "0" else [800, 400]
+        pulses += [400, 8000]
+    pulses = [_round30(v + rnd.uniform(-40, 40)) for v in pulses]
+    results = dec.decode(pulses)
+    assert results[0].method == dec.METHOD_PWM
+    assert results[0].bits == bits
+    assert all(r.method != dec.METHOD_EV1527 for r in results)
+    assert dec.decode(pulses, expected_bits=24) == []
+
+
+def test_ppm_weather_like():
+    bits = "100110100011110000101101" + "010011001010"
+    results = dec.decode(ppm(bits))
+    best = next(r for r in results if r.method == dec.METHOD_PPM)
+    assert best.bits == bits
+    assert best.repeats == 4
+
+
+def test_one_corrupted_repeat_does_not_win():
+    pulses = ev1527(CODE, repeats=4)
+    # corrupt one bit of the second frame: swap mark/space of bit 3
+    start = 2 + 49 + 1 + 2 * 3
+    pulses[start], pulses[start + 1] = pulses[start + 1], pulses[start]
+    best = dec.decode(pulses)[0]
+    assert best.bits == CODE
+    assert best.repeats == 3 and best.frames == 4
+
+
+def test_noise_gives_nothing_reliable():
+    rnd = random.Random(5)
+    noise = [rnd.choice([120, 180, 240, 3000, 60]) for _ in range(200)]
+    for result in dec.decode(noise):
+        assert result.confidence < 0.5
+
+
+def test_frames_summary():
+    count, size, gap = dec.frames_summary(ev1527(CODE))
+    assert count == 5 and size == 49
+    assert 10 < gap < 11.5
+    assert dec.frames_summary([1, 2]) == (0, 0, None)
+
+
+def test_sequence_starting_with_a_space():
+    pulses = [5000] + ev1527(CODE)[2:]  # starts with a silence
+    best = dec.decode(pulses)[0]
+    assert best.bits == CODE and best.method == dec.METHOD_EV1527

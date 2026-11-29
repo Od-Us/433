@@ -1,0 +1,236 @@
+"""Offline decoding attempts of raw pulse sequences (RFLink debug mode).
+
+No Home Assistant import: unit tested in ``tests_unit``.
+
+The gateway prints ``Pulses(uSec)=d0,d1,d2,...``: alternating mark (RF on)
+and space (RF off) durations. Most cheap 433 MHz devices send the same frame
+several times separated by a long silence, so the sequence is split on long
+spaces, every frame is decoded with several hypotheses and the frames that
+decode to the same bits are counted: a code repeated identically is very
+likely right.
+
+Hypotheses:
+
+* ``ev1527``  pulse width, ratio about 1:3 (EV1527, PT2262, HS1527, RT1527...):
+  bit 1 = long mark + short space, bit 0 = short mark + long space, frame
+  followed by a sync (short mark + ~31 T space). 24 bits are read as a
+  20-bit ID + 4 data bits (EV1527) or 12 tri-state codes (PT2262).
+* ``pwm``     generic pulse width coding, any ratio.
+* ``ppm``     pulse distance coding: constant marks, the space length carries
+  the bit (many weather sensors).
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass, field
+from statistics import median
+
+METHOD_EV1527 = "ev1527"
+METHOD_PWM = "pwm"
+METHOD_PPM = "ppm"
+METHODS = (METHOD_EV1527, METHOD_PWM, METHOD_PPM)
+
+MIN_FRAME_PULSES = 16
+MIN_GAP_US = 2500
+GAP_FACTOR = 6.0
+
+
+@dataclass
+class DecodeResult:
+    """Best decoding of a pulse sequence with one hypothesis."""
+
+    method: str
+    bits: str
+    unit: int  # estimated short duration (µs)
+    repeats: int  # frames decoding to exactly these bits
+    frames: int  # frames decoded with this hypothesis
+    ratio: float  # long / short duration
+    details: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def hex(self) -> str:
+        if not self.bits:
+            return ""
+        return f"{int(self.bits, 2):0{(len(self.bits) + 3) // 4}X}"
+
+    @property
+    def confidence(self) -> float:
+        """0..1: share of identical frames, penalised for a single frame."""
+        if not self.frames:
+            return 0.0
+        share = self.repeats / self.frames
+        return share if self.repeats > 1 else share * 0.4
+
+
+def _short_unit(values: list[int]) -> float:
+    """Typical short duration: median of the shortest third."""
+    ordered = sorted(values)
+    return float(median(ordered[: max(1, len(ordered) // 3)]))
+
+
+def split_frames(pulses: list[int]) -> list[list[int]]:
+    """Split on long spaces. Every frame starts with a mark.
+
+    Pulses at odd positions are spaces (the sequence starts with a mark).
+    """
+    if len(pulses) < MIN_FRAME_PULSES:
+        return []
+    gap = max(MIN_GAP_US, GAP_FACTOR * _short_unit(pulses))
+    frames: list[list[int]] = []
+    current: list[int] = []
+    for index, value in enumerate(pulses):
+        is_space = index % 2 == 1
+        if is_space and value >= gap:
+            if len(current) >= MIN_FRAME_PULSES:
+                frames.append(current)
+            current = []
+            continue
+        if not current and is_space:
+            continue  # a frame must start with a mark
+        current.append(value)
+    if len(current) >= MIN_FRAME_PULSES:
+        frames.append(current)
+    return frames
+
+
+def _two_clusters(values: list[int]) -> tuple[float, float, float] | None:
+    """1-D 2-means: (short centre, long centre, threshold) or None."""
+    if len(values) < 2:
+        return None
+    low, high = float(min(values)), float(max(values))
+    if high < low * 1.4:
+        return None
+    for _ in range(10):
+        threshold = (low + high) / 2
+        shorts = [v for v in values if v < threshold]
+        longs = [v for v in values if v >= threshold]
+        if not shorts or not longs:
+            return None
+        low, high = sum(shorts) / len(shorts), sum(longs) / len(longs)
+    return low, high, (low + high) / 2
+
+
+def _decode_pwm_frame(frame: list[int]) -> tuple[str, float, float] | None:
+    """Bits of a pulse width frame: (bits, short, long)."""
+    pairs = [(frame[i], frame[i + 1]) for i in range(0, len(frame) - 1, 2)]
+    clusters = _two_clusters(frame)
+    if clusters is None or len(pairs) < MIN_FRAME_PULSES // 2:
+        return None
+    short, long_, threshold = clusters
+    bits = []
+    for mark, space in pairs:
+        mark_long, space_long = mark >= threshold, space >= threshold
+        if mark_long == space_long:
+            return None  # not a pulse width bit
+        bits.append("1" if mark_long else "0")
+    return "".join(bits), short, long_
+
+
+def _decode_ppm_frame(frame: list[int]) -> tuple[str, float, float] | None:
+    """Bits of a pulse distance frame: (bits, short space, long space)."""
+    marks = frame[0::2]
+    spaces = frame[1::2]
+    if len(spaces) < MIN_FRAME_PULSES // 2:
+        return None
+    # Marks must be (roughly) constant.
+    if max(marks) > 1.6 * median(marks):
+        return None
+    clusters = _two_clusters(spaces)
+    if clusters is None:
+        return None
+    short, long_, threshold = clusters
+    return "".join("1" if s >= threshold else "0" for s in spaces), short, long_
+
+
+def _ev1527_details(bits: str) -> dict[str, str]:
+    details: dict[str, str] = {}
+    if len(bits) == 24:
+        details["ev1527_id"] = f"{int(bits[:20], 2):05X}"
+        details["ev1527_data"] = bits[20:]
+        trits = []
+        for i in range(0, 24, 2):
+            trits.append({"00": "0", "11": "1", "01": "F"}.get(bits[i : i + 2], "?"))
+        details["pt2262"] = "".join(trits)
+    return details
+
+
+def decode(
+    pulses: list[int],
+    expected_bits: int | None = None,
+    methods: tuple[str, ...] = METHODS,
+) -> list[DecodeResult]:
+    """Try every hypothesis, best result first. Empty if nothing decodes.
+
+    Both alignments are tried (sequence starting with a mark or with a
+    space); the best one is kept for each hypothesis.
+    """
+    best: dict[str, DecodeResult] = {}
+    for phase in (0, 1):
+        for result in _decode_aligned(pulses[phase:], expected_bits, methods):
+            current = best.get(result.method)
+            if current is None or (result.confidence, result.repeats) > (
+                current.confidence,
+                current.repeats,
+            ):
+                best[result.method] = result
+    results = list(best.values())
+    results.sort(key=lambda r: (r.confidence, r.repeats, r.method == METHOD_EV1527))
+    results.reverse()
+    return results
+
+
+def _decode_aligned(
+    pulses: list[int], expected_bits: int | None, methods: tuple[str, ...]
+) -> list[DecodeResult]:
+    frames = split_frames(pulses)
+    results: list[DecodeResult] = []
+    for method in methods:
+        decoder = _decode_ppm_frame if method == METHOD_PPM else _decode_pwm_frame
+        decoded = [d for d in (decoder(f) for f in frames) if d is not None]
+        if expected_bits:
+            decoded = [d for d in decoded if len(d[0]) == expected_bits]
+        if not decoded:
+            continue
+        counts = Counter(d[0] for d in decoded)
+        bits, repeats = counts.most_common(1)[0]
+        same = [d for d in decoded if d[0] == bits]
+        short = median(d[1] for d in same)
+        long_ = median(d[2] for d in same)
+        ratio = long_ / short if short else 0.0
+
+        if method == METHOD_EV1527:
+            # Strict variant: ratio about 3 and 24 bits.
+            if not 2.2 <= ratio <= 4.2 or len(bits) != 24:
+                continue
+            details = _ev1527_details(bits)
+        else:
+            details = {}
+        if method != METHOD_PPM:
+            inverted = "".join("1" if b == "0" else "0" for b in bits)
+            details["inverted_hex"] = f"{int(inverted, 2):0{(len(bits) + 3) // 4}X}"
+
+        results.append(
+            DecodeResult(
+                method=method,
+                bits=bits,
+                unit=round(short),
+                repeats=repeats,
+                frames=len(decoded),
+                ratio=round(ratio, 2),
+                details=details,
+            )
+        )
+
+    return results
+
+
+def frames_summary(pulses: list[int]) -> tuple[int, int, float | None]:
+    """(number of frames, usual frame length in pulses, median gap in ms)."""
+    frames = split_frames(pulses)
+    if not frames:
+        return 0, 0, None
+    size = Counter(len(f) for f in frames).most_common(1)[0][0]
+    threshold = max(MIN_GAP_US, GAP_FACTOR * _short_unit(pulses))
+    gaps = [v for i, v in enumerate(pulses) if i % 2 == 1 and v >= threshold]
+    return len(frames), size, (median(gaps) / 1000 if gaps else None)

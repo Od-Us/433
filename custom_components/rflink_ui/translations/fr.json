@@ -166,6 +166,14 @@
           "device": "Appareil",
           "device_name": "Nom du nouvel appareil"
         }
+      },
+      "monitor_decode": {
+        "title": "Tentative de décodage",
+        "description": "{summary}\n\nLa séquence est découpée en trames sur les longs silences, chaque trame est décodée selon plusieurs hypothèses, et les répétitions identiques sont comptées : un code répété à l'identique est très probablement juste.\n\n{results}",
+        "data": {
+          "bits": "Nombre de bits attendu (vide : quelconque)",
+          "action": "Ensuite"
+        }
       }
     },
     "error": {

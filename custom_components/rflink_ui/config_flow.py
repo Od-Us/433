@@ -43,6 +43,13 @@ from .const import (
     UNIQUE_ID_PREFIXES,
     device_config_name,
 )
+from .decoder import (
+    METHOD_EV1527,
+    METHOD_PPM,
+    METHOD_PWM,
+    decode,
+    frames_summary,
+)
 from .devices import (
     CONF_ALIASES,
     LEVEL_DECODED,
@@ -191,6 +198,7 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
         self._monitor_debug = False
         self._selected: dict[str, Any] | None = None
         self._command_prefill: str | None = None
+        self._decode_bits: int | None = None
 
     def _load_options(self) -> None:
         if self.options:
@@ -396,6 +404,8 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
         if user_input is not None:
             if user_input.get("action") == "command":
                 return await self.async_step_monitor_command()
+            if user_input.get("action") == "decode":
+                return await self.async_step_monitor_decode()
             return await self.async_step_monitor()
 
         raw = entry.get("raw", "")
@@ -433,6 +443,13 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
 
         actions = {
             "back": self._txt("Back to the monitor", "Retour au moniteur"),
+        }
+        if pulses:
+            actions["decode"] = self._txt(
+                "Try to decode the pulses (EV1527/PT2262, pulse width, distance)",
+                "Tenter un décodage des impulsions (EV1527/PT2262, largeur, distance)",
+            )
+        actions |= {
             "command": self._txt(
                 "Create a command to re-emit (button entity)",
                 "Créer une commande à réémettre (entité bouton)",
@@ -459,6 +476,111 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                     "mode d'impulsions au niveau brut pour les recevoir.*",
                 ),
             },
+        )
+
+    async def async_step_monitor_decode(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Decode the selected pulse sequence with several hypotheses."""
+        entry = self._selected or {}
+        pulses = pulse_values(entry.get("fields") or {})
+        expected: int | None = None
+        if user_input is not None:
+            if user_input.get("action") == "detail":
+                return await self.async_step_monitor_detail()
+            if user_input.get("action") == "monitor":
+                return await self.async_step_monitor()
+            expected = user_input.get("bits") or None
+            self._decode_bits = expected
+        else:
+            expected = self._decode_bits
+
+        results = decode(pulses, expected_bits=expected)
+        count, size, gap = frames_summary(pulses)
+        summary = self._txt(
+            f"{len(pulses)} pulses · {count} frame(s) of {size} pulses",
+            f"{len(pulses)} impulsions · {count} trame(s) de {size} impulsions",
+        )
+        if gap:
+            summary += self._txt(
+                f", separated by ~{gap:.1f} ms", f", séparées par ~{gap:.1f} ms"
+            )
+
+        method_labels = {
+            METHOD_EV1527: self._txt(
+                "EV1527 / PT2262 (pulse width ~1:3)",
+                "EV1527 / PT2262 (largeur d'impulsion ~1:3)",
+            ),
+            METHOD_PWM: self._txt(
+                "Pulse width (generic)", "Largeur d'impulsion (générique)"
+            ),
+            METHOD_PPM: self._txt(
+                "Pulse distance (weather sensors...)",
+                "Distance entre impulsions (sondes météo...)",
+            ),
+        }
+
+        def grouped(bits: str) -> str:
+            return " ".join(bits[i : i + 4] for i in range(0, len(bits), 4))
+
+        blocks = []
+        for rank, res in enumerate(results, 1):
+            lines = [
+                f"**{rank}. {method_labels[res.method]}** — "
+                + self._txt("confidence", "confiance")
+                + f" {round(res.confidence * 100)} %",
+                f"- {len(res.bits)} bits · T ≈ {res.unit} µs · "
+                + self._txt("ratio", "rapport")
+                + f" 1:{res.ratio:g} · {res.repeats}/{res.frames} "
+                + self._txt("identical frames", "trames identiques"),
+                f"- `{grouped(res.bits)}` = `0x{res.hex}`",
+            ]
+            details = res.details
+            if "ev1527_id" in details:
+                lines.append(
+                    f"- EV1527 : ID `{details['ev1527_id']}`, "
+                    + self._txt("data", "données")
+                    + f" `{details['ev1527_data']}` · PT2262 : `{details['pt2262']}`"
+                )
+            if "inverted_hex" in details:
+                lines.append(
+                    "- "
+                    + self._txt("inverted polarity", "polarité inversée")
+                    + f" : `0x{details['inverted_hex']}`"
+                )
+            blocks.append("\n".join(lines))
+
+        text = "\n\n".join(blocks) or self._txt(
+            "**No hypothesis decodes this sequence.** It may be noise, a partial "
+            "reception, or another coding (Manchester...). Try again with the "
+            "remote close to the gateway, or without a fixed number of bits.",
+            "**Aucune hypothèse ne décode cette séquence.** Il peut s'agir de "
+            "bruit, d'une réception partielle ou d'un autre codage (Manchester...)"
+            ". Réessayez avec la télécommande près de la passerelle, ou sans "
+            "nombre de bits imposé.",
+        )
+
+        return self.async_show_form(
+            step_id="monitor_decode",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional(
+                        "bits", description={"suggested_value": expected}
+                    ): vol.All(vol.Coerce(int), vol.Range(min=4, max=128)),
+                    vol.Required("action", default="decode"): vol.In(
+                        {
+                            "decode": self._txt("Decode again", "Décoder à nouveau"),
+                            "detail": self._txt(
+                                "Back to the signal details", "Retour au détail"
+                            ),
+                            "monitor": self._txt(
+                                "Back to the monitor", "Retour au moniteur"
+                            ),
+                        }
+                    ),
+                }
+            ),
+            description_placeholders={"summary": summary, "results": text},
         )
 
     def _command_devices(self) -> dict[str, str]:

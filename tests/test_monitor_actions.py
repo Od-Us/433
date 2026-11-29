@@ -113,3 +113,33 @@ async def test_invalid_command_rejected(hass, mock_serial_connection):
         {"command": "hello", "name": "X", "device": "dev|Kaku_41_1"},
     )
     assert result["errors"] == {"command": "invalid_command"}
+
+
+async def test_decode_ev1527_from_pulses(hass, mock_serial_connection):
+    entry = await _setup(hass, {})
+    hub = entry.runtime_data.hub
+    code = "010110100001101100101100"
+    pulses = []
+    for _ in range(4):
+        for bit in code:
+            pulses += [1050, 360] if bit == "1" else [360, 1050]
+        pulses += [360, 10860]
+    raw = f"20;06;DEBUG;Pulses={len(pulses)};Pulses(uSec)={','.join(map(str, pulses))};"
+    hub.handle_line(raw)
+
+    result = await _open_monitor(hass, entry)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"level": "raw", "raw_mode": "off", "line": _seq(hub, raw)}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"action": "decode"}
+    )
+    assert result["step_id"] == "monitor_decode"
+    text = result["description_placeholders"]["results"]
+    assert "0x5A1B2C" in text
+    assert "5A1B2" in text
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"bits": 32, "action": "decode"}
+    )
+    assert "0x5A1B2C" not in result["description_placeholders"]["results"]
