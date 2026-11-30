@@ -32,7 +32,10 @@ jobs:
         run: ruff check ./custom_components/
 
       - name: Run Codespell checks
-        run: codespell custom_components/ --skip=custom_components/rflink_ui/translations -I .codespellignore
+        run: |
+          set -o pipefail
+          codespell custom_components/ --skip=custom_components/rflink_ui/translations -I .codespellignore \
+            | sed -E 's/^([^:]+):([0-9]+): (.*)$/::error file=\1,line=\2,title=codespell::\3/'
 
       - name: Run Python code style with Black checks
         run: black --check ./custom_components/
