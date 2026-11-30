@@ -70,6 +70,9 @@ from .decoder import (
     METHOD_ID20_CMD,
     METHOD_PPM,
     METHOD_PWM,
+    TIMING_RELATIVE,
+    TIMING_TAIL,
+    TIMING_TRIMMED,
     decode,
     encode_result,
     esphome_code,
@@ -332,6 +335,35 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
     def _txt(self, en: str, fr: str) -> str:
         """Text for labels built at runtime (not covered by translations)."""
         return fr if self._fr() else en
+
+    def _timing_label(self, details: dict[str, str]) -> str:
+        """Timing variants used for a decoding, empty for the standard one."""
+        labels = {
+            TIMING_RELATIVE: self._txt(
+                "each bit compares its own mark and space (distorted durations)",
+                "chaque bit compare sa propre impulsion et son silence "
+                "(durées déformées)",
+            ),
+            TIMING_TRIMMED: self._txt(
+                "start pulse removed (kept for re-emission)",
+                "impulsion de départ retirée (conservée pour la réémission)",
+            ),
+            TIMING_TAIL: self._txt(
+                "last bit read from the final pulse",
+                "dernier bit lu sur l'impulsion finale",
+            ),
+        }
+        parts = []
+        if label := labels.get(details.get("timing", "")):
+            parts.append(label)
+        if (factor := details.get("gap_factor", "6")) != "6":
+            parts.append(
+                self._txt(
+                    f"frames split on silences > {factor} T",
+                    f"trames séparées sur les silences > {factor} T",
+                )
+            )
+        return " · ".join(parts)
 
     def _fmt_ts(self, ts: float) -> str:
         """Local time of a timestamp (date added when it is not today)."""
@@ -685,6 +717,8 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                 f"- `{grouped(res.bits)}` = `0x{res.hex}`",
             ]
             details = res.details
+            if variant := self._timing_label(details):
+                lines.append("- " + self._txt("timing", "timing") + f" : {variant}")
             if "ev1527_id" in details:
                 line = (
                     f"- EV1527 : ID `{details['ev1527_id']}`, "

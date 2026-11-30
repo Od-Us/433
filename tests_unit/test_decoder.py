@@ -253,3 +253,98 @@ def test_raw_capture_frame_and_code():
     assert len(frame) == 59 and frame[0] > 0 and frame[1] < 0 and frame[-1] > 0
     assert dec.esphome_code([330, -1080, 330]) == "330,-1080,330"
     assert dec.decode(_replay(frame))[0].bits.endswith("1001100110")
+
+
+# --------------------------------------------------------------- timing variants
+
+
+def pwm_frames(bits, t, ratio, repeats=4, gap=12000, preamble=(), jitter=30, seed=3):
+    rnd = random.Random(seed)
+    j = lambda v: _round30(v + rnd.uniform(-jitter, jitter))
+    pulses = []
+    for _ in range(repeats):
+        pulses += [j(v) for v in preamble]
+        for bit in bits:
+            pulses += [j(ratio * t), j(t)] if bit == "1" else [j(t), j(ratio * t)]
+        pulses += [j(t), gap]
+    return pulses
+
+
+def test_ev1527_clone_with_ratio_two():
+    pulses = pwm_frames(CODE, t=320, ratio=2, gap=320 * 20)
+    best = dec.decode(pulses)[0]
+    assert best.method == dec.METHOD_EV1527
+    assert best.bits == CODE and best.sync_ok
+    assert best.details["rflink_id"] == "EV1527_05A1B2_12"
+
+
+def test_ev1527_clone_with_ratio_four_and_half():
+    pulses = pwm_frames(CODE, t=250, ratio=4.5, gap=250 * 36)
+    best = dec.decode(pulses)[0]
+    assert best.method == dec.METHOD_EV1527 and best.bits == CODE
+
+
+def test_start_pulse_is_trimmed_and_re_emitted():
+    # Start pulse: 9 T space, shorter than the gap between frames
+    pulses = pwm_frames(CODE, t=250, ratio=3, preamble=(250, 2250), gap=9000)
+    best = dec.decode(pulses, expected_bits=24)[0]
+    assert best.bits == CODE
+    assert best.details["timing"] == dec.TIMING_TRIMMED
+    assert len(best.preamble) == 2 and 2100 <= best.preamble[1] <= 2400
+    code = dec.encode_result(best)
+    assert code[0] > 0 and code[1] < -2000  # start pulse first
+    assert len(code) == 2 + 48 + 1  # start pulse, 24 bits, sync mark
+
+
+def test_long_symbols_need_a_larger_gap_threshold():
+    # Long symbol 7 T: longer than the 6 T split threshold
+    bits = "1011001110001011"
+    pulses = pwm_frames(bits, t=450, ratio=7, gap=20000)
+    results = {r.method: r for r in dec.decode(pulses)}
+    best = results[dec.METHOD_PWM]
+    assert best.bits == bits and best.repeats == 4
+    assert best.details["gap_factor"] in ("10", "16")
+
+
+def test_relative_variant_survives_a_strong_drift():
+    # Clock slows down along the frame: a late "short" is longer than an
+    # early "long", one threshold cannot separate them
+    bits = "0110100111010010"
+    frame = []
+    for i, bit in enumerate(bits):
+        t = 150 + 40 * i
+        frame += [3 * t, t] if bit == "1" else [t, 3 * t]
+    frame.append(150)
+    assert dec._decode_pwm_frame(frame) is None
+    decoded = dec._decode_pwm_relative(frame)
+    assert decoded is not None and decoded[0] == bits
+    pulses = (frame + [15000]) * 3
+    best = next(r for r in dec.decode(pulses) if r.method == dec.METHOD_PWM)
+    assert best.bits == bits and best.details["timing"] == dec.TIMING_RELATIVE
+
+
+def test_tail_bit_on_any_length():
+    # 20 bits, no sync: the last space merges with the gap
+    bits = "10110010111000110101"
+    rnd = random.Random(9)
+    pulses = []
+    for _ in range(3):
+        for bit in bits:
+            pulses += [900, 300] if bit == "1" else [300, 900]
+        pulses[-1] = 10000 + rnd.randint(0, 300)
+    results = dec.decode(pulses, expected_bits=20)
+    best = next(r for r in results if r.method == dec.METHOD_PWM)
+    assert best.bits == bits and best.details["timing"] == dec.TIMING_TAIL
+
+
+def test_ppm_with_start_pulse():
+    bits = "110100101100101001110001"
+    rnd = random.Random(4)
+    pulses = []
+    for _ in range(3):
+        pulses += [500, 2400]  # start pulse: longer space than any bit
+        for bit in bits:
+            pulses += [500 + rnd.randint(-30, 30), 1900 if bit == "1" else 950]
+        pulses += [500, 9000]
+    best = next(r for r in dec.decode(pulses) if r.method == dec.METHOD_PPM)
+    assert best.bits == bits

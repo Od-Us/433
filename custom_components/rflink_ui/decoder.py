@@ -18,6 +18,19 @@ Hypotheses:
 * ``pwm``     generic pulse width coding, any ratio.
 * ``ppm``     pulse distance coding: constant marks, the space length carries
   the bit (many weather sensors).
+
+Every hypothesis is tried with several timing variants, because cheap
+receivers and clones distort the durations:
+
+* frame splitting with several silence thresholds (6, 10 and 16 T), for
+  protocols whose long symbol is far longer than 3 T;
+* ``strict``: one short/long threshold for the whole frame;
+* ``relative``: each bit compares its own mark and space, which survives a
+  receiver that stretches marks and shortens spaces, or a drifting clock;
+* ``trimmed``: a start pulse or preamble (much longer than a data symbol)
+  is dropped before decoding;
+* ``tail``: the space of the last bit merged with the silence between
+  frames, the final mark is read as one more bit.
 """
 
 from __future__ import annotations
@@ -72,6 +85,18 @@ def id20_cmd_check(bits: str) -> bool:
 MIN_FRAME_PULSES = 16
 MIN_GAP_US = 2500
 GAP_FACTOR = 6.0
+# Silence thresholds (in short durations) tried to split the frames.
+GAP_FACTORS = (6.0, 10.0, 16.0)
+
+TIMING_STRICT = "strict"
+TIMING_RELATIVE = "relative"
+TIMING_TRIMMED = "trimmed"
+TIMING_TAIL = "tail"
+# Preferred first when several variants give the same bits.
+TIMING_ORDER = (TIMING_STRICT, TIMING_TRIMMED, TIMING_RELATIVE, TIMING_TAIL)
+# Pulse width ratio windows (long / short).
+EV1527_RATIO = (1.8, 5.0)
+EV1527_SYNC_T = (15, 45)
 
 
 @dataclass
@@ -91,6 +116,8 @@ class DecodeResult:
     long: int = 0  # estimated long duration (µs)
     mark: int = 0  # mark duration (pulse distance coding)
     frame: list[int] = field(default_factory=list)  # one received frame
+    # Start pulse(s) dropped before decoding (re-emitted as received).
+    preamble: list[int] = field(default_factory=list)
 
     @property
     def hex(self) -> str:
@@ -125,11 +152,13 @@ def split_frames(pulses: list[int]) -> list[list[int]]:
     return [frame for frame, _ in _split_with_gaps(pulses)]
 
 
-def _split_with_gaps(pulses: list[int]) -> list[tuple[list[int], int | None]]:
+def _split_with_gaps(
+    pulses: list[int], gap_factor: float = GAP_FACTOR
+) -> list[tuple[list[int], int | None]]:
     """Frames with the silence that ends them (None at the end of capture)."""
     if len(pulses) < MIN_FRAME_PULSES:
         return []
-    gap = max(MIN_GAP_US, GAP_FACTOR * _short_unit(pulses))
+    gap = max(MIN_GAP_US, gap_factor * _short_unit(pulses))
     frames: list[tuple[list[int], int | None]] = []
     current: list[int] = []
     for index, value in enumerate(pulses):
@@ -180,20 +209,103 @@ def _decode_pwm_frame(frame: list[int]) -> tuple[str, float, float] | None:
     return "".join(bits), short, long_
 
 
-def _decode_pwm_frame_with_tail(frame: list[int]) -> tuple[str, float, float] | None:
-    """Pulse width bits of the 30-bit format, last bit read from the final mark.
+def _decode_pwm_relative(frame: list[int]) -> tuple[str, float, float] | None:
+    """Pulse width bits, each bit comparing its own mark and space.
 
-    In some protocols the space of the last bit merges with the silence
-    between frames: only its mark is left (short = 0, long = 1).
+    Tolerates receivers that lengthen every mark (or every space) and slow
+    clock drifts, which defeat a single threshold.
     """
-    decoded = _decode_pwm_frame(frame)
-    # Only when the frame is one bit short of the 30-bit format: otherwise
-    # the final mark is a separate sync pulse.
-    if decoded is None or len(frame) % 2 == 0 or len(decoded[0]) != 29:
-        return decoded
+    pairs = [(frame[i], frame[i + 1]) for i in range(0, len(frame) - 1, 2)]
+    if len(pairs) < MIN_FRAME_PULSES // 2:
+        return None
+    shorts, longs, bits = [], [], []
+    for mark, space in pairs:
+        low, high = min(mark, space), max(mark, space)
+        if high < 1.2 * low:
+            return None  # mark and space too close to tell
+        shorts.append(low)
+        longs.append(high)
+        bits.append("1" if mark > space else "0")
+    # Every bit must have about the same long/short ratio (noise does not).
+    ratios = [h / lo for lo, h in zip(shorts, longs, strict=True)]
+    typical = median(ratios)
+    if any(not 0.5 * typical <= q <= 2 * typical for q in ratios):
+        return None
+    return "".join(bits), float(median(shorts)), float(median(longs))
+
+
+def _trim_preamble(frame: list[int]) -> list[int] | None:
+    """Frame without its start pulse/preamble, None if there is none.
+
+    A leading mark or space much longer than the data symbols (start bit of
+    many remotes) is dropped with its pair; repeated sync pairs too.
+    """
+    body = sorted(frame)
+    long_ref = body[int(len(body) * 0.8)]  # long data symbol, outliers excluded
+    start = 0
+    while (
+        start + 1 < len(frame) and max(frame[start], frame[start + 1]) > 1.8 * long_ref
+    ):
+        start += 2
+    if start == 0 or len(frame) - start < MIN_FRAME_PULSES:
+        return None
+    return frame[start:]
+
+
+def _add_tail(
+    frame: list[int], decoded: tuple[str, float, float]
+) -> tuple[str, float, float] | None:
+    """Read the final lone mark as one more bit (its space merged with the gap)."""
+    if len(frame) % 2 == 0:
+        return None
     bits, short, long_ = decoded
     last = frame[-1]
     return bits + ("1" if abs(last - long_) < abs(last - short) else "0"), short, long_
+
+
+# (variant, (bits, short, long), index of the first data pulse)
+Variant = tuple[str, tuple[str, float, float], int]
+
+
+def _pwm_variants(frame: list[int]) -> list[Variant]:
+    """Every timing variant decoding a pulse width frame."""
+    out: list[Variant] = []
+    for variant, decoder in (
+        (TIMING_STRICT, _decode_pwm_frame),
+        (TIMING_RELATIVE, _decode_pwm_relative),
+    ):
+        if (result := decoder(frame)) is not None:
+            out.append((variant, result, 0))
+            if (tail := _add_tail(frame, result)) is not None:
+                out.append((TIMING_TAIL, tail, 0))
+    if (trimmed := _trim_preamble(frame)) is not None:
+        start = len(frame) - len(trimmed)
+        for decoder in (_decode_pwm_frame, _decode_pwm_relative):
+            if (result := decoder(trimmed)) is not None:
+                out.append((TIMING_TRIMMED, result, start))
+                if (tail := _add_tail(trimmed, result)) is not None:
+                    out.append((TIMING_TAIL, tail, start))
+                break
+    return out
+
+
+def _ppm_variants(frame: list[int]) -> list[Variant]:
+    out: list[Variant] = []
+    spaces = frame[1::2]
+    # Start pulse: first space clearly longer than every data space.
+    start_pulse = len(spaces) > 2 and spaces[0] > 1.2 * max(spaces[1:-1] or [0])
+    if start_pulse and len(frame) - 2 >= MIN_FRAME_PULSES:
+        if (result := _decode_ppm_frame(frame[2:])) is not None:
+            out.append((TIMING_TRIMMED, result, 2))
+    elif (result := _decode_ppm_frame(frame)) is not None:
+        out.append((TIMING_STRICT, result, 0))
+    if (
+        not start_pulse
+        and (trimmed := _trim_preamble(frame)) is not None
+        and (result := _decode_ppm_frame(trimmed)) is not None
+    ):
+        out.append((TIMING_TRIMMED, result, len(frame) - len(trimmed)))
+    return out
 
 
 def _decode_ppm_frame(frame: list[int]) -> tuple[str, float, float] | None:
@@ -240,14 +352,17 @@ def decode(
     space); the best one is kept for each hypothesis.
     """
     best: dict[str, DecodeResult] = {}
-    for phase in (0, 1):
-        for result in _decode_aligned(pulses[phase:], expected_bits, methods):
-            current = best.get(result.method)
-            if current is None or (result.confidence, result.repeats) > (
-                current.confidence,
-                current.repeats,
+    for gap_factor in GAP_FACTORS:
+        for phase in (0, 1):
+            for result in _decode_aligned(
+                pulses[phase:], expected_bits, methods, gap_factor
             ):
-                best[result.method] = result
+                current = best.get(result.method)
+                if current is None or (result.confidence, result.repeats) > (
+                    current.confidence,
+                    current.repeats,
+                ):
+                    best[result.method] = result
     results = list(best.values())
     # Structured hypotheses (sync or check verified) before generic ones.
     priority = {METHOD_ID20_CMD: 3, METHOD_EV1527: 2, METHOD_PWM: 1, METHOD_PPM: 0}
@@ -257,25 +372,43 @@ def decode(
 
 
 def _decode_aligned(
-    pulses: list[int], expected_bits: int | None, methods: tuple[str, ...]
+    pulses: list[int],
+    expected_bits: int | None,
+    methods: tuple[str, ...],
+    gap_factor: float = GAP_FACTOR,
 ) -> list[DecodeResult]:
-    frames = _split_with_gaps(pulses)
+    frames = _split_with_gaps(pulses, gap_factor)
     results: list[DecodeResult] = []
     for method in methods:
-        decoder = {
-            METHOD_PPM: _decode_ppm_frame,
-            METHOD_ID20_CMD: _decode_pwm_frame_with_tail,
-        }.get(method, _decode_pwm_frame)
-        decoded: list[tuple[str, float, float, int | None, list[int]]] = []
+        variants = _ppm_variants if method == METHOD_PPM else _pwm_variants
+        # Per frame, the distinct bit strings its variants give (first,
+        # i.e. preferred, variant kept): a frame votes once per bit string.
+        # Entry: (bits, short, long, gap, frame, variant, data start index).
+        per_frame: list[dict[str, tuple]] = []
         for frame, gap in frames:
-            if (result := decoder(frame)) is not None:
-                decoded.append((*result, gap, frame))
-        if expected_bits:
-            decoded = [d for d in decoded if len(d[0]) == expected_bits]
-        if not decoded:
+            found: dict[str, tuple] = {}
+            for variant, (bits_, short_, long__), start in sorted(
+                variants(frame), key=lambda v: TIMING_ORDER.index(v[0])
+            ):
+                if expected_bits and len(bits_) != expected_bits:
+                    continue
+                found.setdefault(
+                    bits_, (bits_, short_, long__, gap, frame, variant, start)
+                )
+            if found:
+                per_frame.append(found)
+        if not per_frame:
             continue
+        decoded = [d for found in per_frame for d in found.values()]
         counts = Counter(d[0] for d in decoded)
-        bits, repeats = counts.most_common(1)[0]
+        # Most frequent; on a tie, the one given by the preferred variant.
+        bits, repeats = max(
+            counts.items(),
+            key=lambda item: (
+                item[1],
+                -min(TIMING_ORDER.index(d[5]) for d in decoded if d[0] == item[0]),
+            ),
+        )
         same = [d for d in decoded if d[0] == bits]
         short = median(d[1] for d in same)
         long_ = median(d[2] for d in same)
@@ -285,10 +418,16 @@ def _decode_aligned(
         if method == METHOD_ID20_CMD:
             # Keep the most frequent frame that passes the check.
             valid = [b for b, _ in counts.most_common() if id20_cmd_check(b)]
-            if not valid or not 2.2 <= ratio <= 4.2:
+            if not valid:
                 continue
             bits = valid[0]
             repeats = counts[bits]
+            same = [d for d in decoded if d[0] == bits]
+            short = median(d[1] for d in same)
+            long_ = median(d[2] for d in same)
+            ratio = long_ / short if short else 0.0
+            if not EV1527_RATIO[0] <= ratio <= EV1527_RATIO[1]:
+                continue
             sync_ok = True  # 5 check bits passed (random match: 1 in 32)
             names = ID20_COMMAND_NAMES.get((bits[24:26], int(bits[26:30], 2)))
             details = {
@@ -300,17 +439,22 @@ def _decode_aligned(
                 "pair": bits[24:26],
             }
         elif method == METHOD_EV1527:
-            # Strict variant: ratio about 3 and 24 bits.
-            if not 2.2 <= ratio <= 4.2 or len(bits) != 24:
+            # Ratio about 3 (clones: 2 to 5) and 24 bits.
+            if not EV1527_RATIO[0] <= ratio <= EV1527_RATIO[1] or len(bits) != 24:
                 continue
             details = _ev1527_details(bits)
-            # Sync: short mark then ~31 T of silence (accept 20..40 T).
-            sync_ok = any(d[3] is not None and 20 <= d[3] / short <= 40 for d in same)
+            # Sync: short mark then ~31 T of silence (accept 15..45 T).
+            low_t, high_t = EV1527_SYNC_T
+            sync_ok = any(
+                d[3] is not None and low_t <= d[3] / short <= high_t for d in same
+            )
         else:
             details = {}
         if method not in (METHOD_PPM, METHOD_ID20_CMD):
             inverted = _invert(bits)
             details["inverted_hex"] = f"{int(inverted, 2):0{(len(bits) + 3) // 4}X}"
+        details["timing"] = same[0][5]
+        details["gap_factor"] = f"{gap_factor:g}"
 
         results.append(
             DecodeResult(
@@ -318,13 +462,14 @@ def _decode_aligned(
                 bits=bits,
                 unit=round(short),
                 repeats=repeats,
-                frames=len(decoded),
+                frames=len(per_frame),
                 ratio=round(ratio, 2),
                 details=details,
                 sync_ok=sync_ok,
                 long=round(long_),
-                mark=round(median(v for d in same for v in d[4][0::2])),
-                frame=list(next((d[4] for d in decoded if d[0] == bits), same[0][4])),
+                mark=round(median(v for d in same for v in d[4][d[6] :: 2])),
+                frame=list(same[0][4]),
+                preamble=list(same[0][4][: same[0][6]]),
             )
         )
 
@@ -366,7 +511,11 @@ def to_signed(frame: list[int]) -> list[int]:
 def encode_result(result: DecodeResult) -> list[int]:
     """Clean frame re-built from the decoded bits, with regular durations."""
     short, long_ = _round10(result.unit), _round10(result.long)
-    pulses: list[int] = []
+    # Start pulse(s) first, as received (rounded).
+    pulses: list[int] = [
+        _round10(v) if i % 2 == 0 else -_round10(v)
+        for i, v in enumerate(result.preamble)
+    ]
     if result.method == METHOD_PPM:
         mark = _round10(result.mark)
         for bit in result.bits:
