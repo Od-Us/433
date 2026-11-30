@@ -14,13 +14,26 @@
         "data": {
           "port": "Port"
         }
+      },
+      "reconfigure": {
+        "title": "Change the port or the gateway",
+        "description": "Current port: `{port}`. Devices, additional ids, buttons and settings are kept; entities keep their history.\n\nChoose the new port, or *Enter manually* and type it (e.g. `/dev/serial/by-id/...`).",
+        "data": {
+          "port": "Port",
+          "manual_port": "Port (manual entry)",
+          "force": "Save even if the port cannot be opened now"
+        }
       }
     },
     "error": {
-      "cannot_connect": "Cannot connect to the serial port."
+      "cannot_connect": "Cannot connect to the serial port.",
+      "missing_port": "Please enter a port.",
+      "port_in_use": "This port is already used by another RF433Link gateway.",
+      "cannot_connect_force": "Cannot open this port. Check it, or tick the box to save anyway."
     },
     "abort": {
-      "already_configured": "This port is already configured."
+      "already_configured": "This port is already configured.",
+      "reconfigure_successful": "The gateway port has been changed."
     }
   },
   "options": {
@@ -94,10 +107,11 @@
       },
       "settings": {
         "title": "Gateway settings",
-        "description": "**Signal repetitions**: each RF command is sent this many times (the gateway acknowledges each one). Increase it if some receivers miss commands.\n\n**ESPHome transmitter** (optional): Home Assistant action of an ESPHome node whose action calls `remote_transmitter.transmit_raw` with a `code` text parameter (`330,-1080,...`: marks > 0, spaces < 0, µs). Used to re-emit signals the RFLink firmware cannot send. ESPHome actions found: {candidates}",
+        "description": "**Signal repetitions**: each RF command is sent this many times (the gateway acknowledges each one). Increase it if some receivers miss commands.\n\n**Disconnection alert**: a repair issue is raised when the gateway stays disconnected this many minutes (0: never).\n\n**ESPHome transmitter** (optional): Home Assistant action of an ESPHome node whose action calls `remote_transmitter.transmit_raw` with a `code` text parameter (`330,-1080,...`: marks > 0, spaces < 0, µs). Used to re-emit signals the RFLink firmware cannot send. ESPHome actions found: {candidates}",
         "data": {
           "repeats": "Signal repetitions",
-          "esphome_action": "ESPHome transmit action (e.g. esphome.rf433_esp8266_send_raw)"
+          "esphome_action": "ESPHome transmit action (e.g. esphome.rf433_esp8266_send_raw)",
+          "alert_after": "Disconnection alert after (minutes, 0 = never)"
         }
       },
       "select_sensor_type": {
@@ -301,6 +315,12 @@
           }
         }
       }
+    }
+  },
+  "issues": {
+    "gateway_disconnected": {
+      "title": "RF433Link gateway {title} disconnected",
+      "description": "The RFLink gateway on `{port}` has been disconnected for more than {minutes} minutes. RF devices are not updated and commands cannot be sent.\n\nCheck that the gateway is plugged in, that the port has not changed (Settings > Devices & services > RF433Link > ⋮ > Reconfigure) and the logs. This alert disappears as soon as the gateway reconnects."
     }
   }
 }

@@ -27,6 +27,10 @@ DEVICE_OPTION_KEYS = (
 )
 
 CONF_REPEATS = "repeats"
+# Minutes of disconnection before a repair issue is raised (0: never).
+CONF_ALERT_AFTER = "alert_after"
+DEFAULT_ALERT_AFTER = 5
+ISSUE_DISCONNECTED = "gateway_disconnected"
 # Home Assistant action of an ESPHome node transmitting raw codes
 # (remote_transmitter.transmit_raw), e.g. esphome.rf433_esp8266_send_raw.
 CONF_ESPHOME_ACTION = "esphome_action"

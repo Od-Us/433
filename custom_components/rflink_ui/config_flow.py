@@ -31,8 +31,10 @@ from homeassistant.util import dt as dt_util
 from .binary_sensor import _detect_device_class
 from .button import async_send_esphome
 from .const import (
+    CONF_ALERT_AFTER,
     CONF_ESPHOME_ACTION,
     CONF_REPEATS,
+    DEFAULT_ALERT_AFTER,
     DEFAULT_REPEATS,
     DEFAULT_TITLE,
     DEVICE_OPTION_KEYS,
@@ -157,17 +159,89 @@ class RFLinkTransmitterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 return result
             errors["base"] = "cannot_connect"
 
-        ports = await self.hass.async_add_executor_job(serialx.list_serial_ports)
-        port_list = [port.device for port in ports]
-        by_id = await self.hass.async_add_executor_job(glob.glob, "/dev/serial/by-id/*")
-        port_list.extend(by_id)
-        port_list.append(ENTER_MANUALLY)
-
+        port_list = await self._async_port_list()
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema(
                 {vol.Required(CONF_PORT, default=port_list[0]): vol.In(port_list)}
             ),
+            errors=errors,
+        )
+
+    async def _async_port_list(self, current: str | None = None) -> list[str]:
+        """Serial ports of the host, by-id links, then manual entry."""
+        ports = await self.hass.async_add_executor_job(serialx.list_serial_ports)
+        port_list = [port.device for port in ports]
+        by_id = await self.hass.async_add_executor_job(glob.glob, "/dev/serial/by-id/*")
+        port_list.extend(by_id)
+        if current and current not in port_list:
+            port_list.insert(0, current)
+        port_list.append(ENTER_MANUALLY)
+        return port_list
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Change the port (or the gateway) without losing the devices."""
+        entry = self._get_reconfigure_entry()
+        old_port = entry.data[CONF_PORT]
+        errors: dict[str, str] = {}
+
+        if user_input is not None:
+            port = user_input[CONF_PORT]
+            if port == ENTER_MANUALLY:
+                port = (user_input.get("manual_port") or "").strip()
+            others = {
+                e.data.get(CONF_PORT)
+                for e in self._async_current_entries()
+                if e.entry_id != entry.entry_id
+            }
+            if not port:
+                errors["manual_port"] = "missing_port"
+            elif port in others:
+                errors["base"] = "port_in_use"
+            else:
+                reachable = port == old_port
+                if not reachable:
+                    try:
+                        await self.hass.async_add_executor_job(
+                            self._test_serial_port, port
+                        )
+                        reachable = True
+                    except Exception:  # noqa: BLE001
+                        reachable = False
+                if not reachable and not user_input.get("force"):
+                    errors["base"] = "cannot_connect_force"
+                else:
+                    # The connection sensor unique id contains the port.
+                    ent_reg = er.async_get(self.hass)
+                    if entity_id := ent_reg.async_get_entity_id(
+                        "binary_sensor", DOMAIN, f"rflink_connection_{old_port}"
+                    ):
+                        ent_reg.async_update_entity(
+                            entity_id, new_unique_id=f"rflink_connection_{port}"
+                        )
+                    title = entry.title
+                    if title in (
+                        f"{DEFAULT_TITLE} ({old_port})",
+                        f"RFLink ({old_port})",
+                    ):
+                        title = f"{DEFAULT_TITLE} ({port})"
+                    return self.async_update_reload_and_abort(
+                        entry, data_updates={CONF_PORT: port}, title=title
+                    )
+
+        port_list = await self._async_port_list(old_port)
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_PORT, default=old_port): vol.In(port_list),
+                    vol.Optional("manual_port"): str,
+                    vol.Optional("force", default=False): bool,
+                }
+            ),
+            description_placeholders={"port": old_port},
             errors=errors,
         )
 
@@ -923,7 +997,12 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             ):
                 errors[CONF_ESPHOME_ACTION] = "esphome_action_unknown"
             else:
-                settings = {CONF_REPEATS: int(user_input[CONF_REPEATS])}
+                settings = {
+                    CONF_REPEATS: int(user_input[CONF_REPEATS]),
+                    CONF_ALERT_AFTER: int(
+                        user_input.get(CONF_ALERT_AFTER, DEFAULT_ALERT_AFTER)
+                    ),
+                }
                 if action:
                     settings[CONF_ESPHOME_ACTION] = action
                 self.options[OPT_SETTINGS] = settings
@@ -943,6 +1022,12 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                     vol.Required(CONF_REPEATS, default=current): vol.All(
                         vol.Coerce(int), vol.Range(min=1, max=10)
                     ),
+                    vol.Required(
+                        CONF_ALERT_AFTER,
+                        default=self.options[OPT_SETTINGS].get(
+                            CONF_ALERT_AFTER, DEFAULT_ALERT_AFTER
+                        ),
+                    ): vol.All(vol.Coerce(int), vol.Range(min=0, max=1440)),
                     vol.Optional(
                         CONF_ESPHOME_ACTION,
                         description={"suggested_value": self._esphome_action()},

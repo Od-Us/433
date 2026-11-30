@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 import serialx
 import voluptuous as vol
@@ -15,17 +16,22 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.typing import ConfigType
 
 from .const import (
     BUTTON_UNIQUE_ID_PREFIX,
+    CONF_ALERT_AFTER,
     CONF_REPEATS,
+    DEFAULT_ALERT_AFTER,
     DEFAULT_REPEATS,
     DEFAULT_TITLE,
     DEVICE_OPTION_KEYS,
     DOMAIN,
     EVENT_RECEIVED,
+    ISSUE_DISCONNECTED,
     OPT_BUTTONS,
     OPT_SENSORS,
     OPT_SETTINGS,
@@ -79,6 +85,8 @@ class RFLinkRuntimeData:
     # new id -> old id, set by the options flow when a device id is changed so
     # that the platforms move the live entities instead of re-creating them.
     pending_renames: dict[str, str] = field(default_factory=dict)
+    # Pending "disconnected for too long" alert timer.
+    alert_unsub: Callable[[], None] | None = None
 
 
 type RFLinkConfigEntry = ConfigEntry[RFLinkRuntimeData]
@@ -153,6 +161,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: RFLinkConfigEntry) -> bo
     @callback
     def _on_connection(connected: bool) -> None:
         async_dispatcher_send(hass, signal_connection(entry_id), connected)
+        _update_disconnect_alert(hass, entry, connected)
 
     async def _opener(port: str, baudrate: int):
         return await serialx.open_serial_connection(url=port, baudrate=baudrate)
@@ -180,6 +189,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: RFLinkConfigEntry) -> bo
     async_cleanup_registries(hass, entry)
 
     hub.start()
+    # Raise the alert if the gateway never connects.
+    _update_disconnect_alert(hass, entry, False)
 
     async def _stop(_: Event) -> None:
         await hub.stop()
@@ -234,6 +245,52 @@ def async_cleanup_registries(hass: HomeAssistant, entry: ConfigEntry) -> None:
             dev_reg.async_remove_device(dev.id)
 
 
+def _issue_id(entry: ConfigEntry) -> str:
+    return f"{ISSUE_DISCONNECTED}_{entry.entry_id}"
+
+
+@callback
+def _update_disconnect_alert(
+    hass: HomeAssistant, entry: RFLinkConfigEntry, connected: bool
+) -> None:
+    """Raise a repair issue after a long disconnection, clear it on reconnect."""
+    runtime = getattr(entry, "runtime_data", None)
+    if runtime is None:
+        return
+    if runtime.alert_unsub is not None:
+        runtime.alert_unsub()
+        runtime.alert_unsub = None
+    if connected:
+        ir.async_delete_issue(hass, DOMAIN, _issue_id(entry))
+        return
+    minutes = int(_settings(entry).get(CONF_ALERT_AFTER, DEFAULT_ALERT_AFTER))
+    if minutes <= 0:
+        ir.async_delete_issue(hass, DOMAIN, _issue_id(entry))
+        return
+
+    @callback
+    def _raise(_now: Any) -> None:
+        runtime.alert_unsub = None
+        if runtime.hub.connected:
+            return
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            _issue_id(entry),
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key=ISSUE_DISCONNECTED,
+            translation_placeholders={
+                "title": entry.title,
+                "port": runtime.hub.port,
+                "minutes": str(minutes),
+            },
+        )
+
+    runtime.alert_unsub = async_call_later(hass, minutes * 60, _raise)
+
+
 async def update_listener(hass: HomeAssistant, entry: RFLinkConfigEntry) -> None:
     """Apply options changes without reconnecting to the gateway."""
     runtime = entry.runtime_data
@@ -243,6 +300,7 @@ async def update_listener(hass: HomeAssistant, entry: RFLinkConfigEntry) -> None
     for sync in runtime.platform_syncs:
         await sync()
     runtime.pending_renames.clear()
+    _update_disconnect_alert(hass, entry, runtime.hub.connected)
     async_cleanup_registries(hass, entry)
 
 
@@ -250,5 +308,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: RFLinkConfigEntry) -> b
     """Unload a config entry."""
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
-        await entry.runtime_data.hub.stop()
+        runtime = entry.runtime_data
+        if runtime.alert_unsub is not None:
+            runtime.alert_unsub()
+            runtime.alert_unsub = None
+        await runtime.hub.stop()
+        ir.async_delete_issue(hass, DOMAIN, _issue_id(entry))
     return unload_ok

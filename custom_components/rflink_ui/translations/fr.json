@@ -14,13 +14,26 @@
         "data": {
           "port": "Port"
         }
+      },
+      "reconfigure": {
+        "title": "Changer de port ou de passerelle",
+        "description": "Port actuel : `{port}`. Les appareils, ID supplémentaires, boutons et réglages sont conservés ; les entités gardent leur historique.\n\nChoisissez le nouveau port, ou *Enter manually* et saisissez-le (par ex. `/dev/serial/by-id/...`).",
+        "data": {
+          "port": "Port",
+          "manual_port": "Port (saisie manuelle)",
+          "force": "Enregistrer même si le port ne peut pas être ouvert maintenant"
+        }
       }
     },
     "error": {
-      "cannot_connect": "Impossible de se connecter au port série."
+      "cannot_connect": "Impossible de se connecter au port série.",
+      "missing_port": "Veuillez saisir un port.",
+      "port_in_use": "Ce port est déjà utilisé par une autre passerelle RF433Link.",
+      "cannot_connect_force": "Impossible d'ouvrir ce port. Vérifiez-le, ou cochez la case pour l'enregistrer quand même."
     },
     "abort": {
-      "already_configured": "Ce port est déjà configuré."
+      "already_configured": "Ce port est déjà configuré.",
+      "reconfigure_successful": "Le port de la passerelle a été modifié."
     }
   },
   "options": {
@@ -94,10 +107,11 @@
       },
       "settings": {
         "title": "Réglages de la passerelle",
-        "description": "**Répétitions du signal** : chaque commande RF est envoyée ce nombre de fois (la passerelle accuse réception de chacune). Augmentez la valeur si certains récepteurs ratent des commandes.\n\n**Émetteur ESPHome** (facultatif) : action Home Assistant d'un appareil ESPHome qui appelle `remote_transmitter.transmit_raw` avec un paramètre texte `code` (`330,-1080,...` : impulsions > 0, silences < 0, en µs). Sert à réémettre les signaux que le firmware RFLink ne sait pas envoyer. Actions ESPHome trouvées : {candidates}",
+        "description": "**Répétitions du signal** : chaque commande RF est envoyée ce nombre de fois (la passerelle accuse réception de chacune). Augmentez la valeur si certains récepteurs ratent des commandes.\n\n**Alerte de déconnexion** : une réparation est signalée quand la passerelle reste déconnectée ce nombre de minutes (0 : jamais).\n\n**Émetteur ESPHome** (facultatif) : action Home Assistant d'un appareil ESPHome qui appelle `remote_transmitter.transmit_raw` avec un paramètre texte `code` (`330,-1080,...` : impulsions > 0, silences < 0, en µs). Sert à réémettre les signaux que le firmware RFLink ne sait pas envoyer. Actions ESPHome trouvées : {candidates}",
         "data": {
           "repeats": "Répétitions du signal",
-          "esphome_action": "Action d'émission ESPHome (ex. esphome.rf433_esp8266_send_raw)"
+          "esphome_action": "Action d'émission ESPHome (ex. esphome.rf433_esp8266_send_raw)",
+          "alert_after": "Alerte de déconnexion après (minutes, 0 = jamais)"
         }
       },
       "select_sensor_type": {
@@ -301,6 +315,12 @@
           }
         }
       }
+    }
+  },
+  "issues": {
+    "gateway_disconnected": {
+      "title": "Passerelle RF433Link {title} déconnectée",
+      "description": "La passerelle RFLink sur `{port}` est déconnectée depuis plus de {minutes} minutes. Les appareils RF ne sont plus mis à jour et les commandes ne peuvent pas être envoyées.\n\nVérifiez que la passerelle est branchée, que son port n'a pas changé (Paramètres > Appareils et services > RF433Link > ⋮ > Reconfigurer) et les journaux. Cette alerte disparaît dès que la passerelle se reconnecte."
     }
   }
 }

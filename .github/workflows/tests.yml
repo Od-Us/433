@@ -10,10 +10,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.14"
           cache: pip
@@ -31,6 +31,14 @@ jobs:
           python -m pytest tests -p no:cacheprovider --asyncio-mode auto \
             -W ignore::pytest.PytestAssertRewriteWarning \
             -rfE --tb=short -q 2>&1 | tee pytest.txt
+
+      - name: Annotate failures (1/2)
+        if: always()
+        run: python scripts/ci_annotate.py pytest.txt --part 1
+
+      - name: Annotate failures (2/2)
+        if: always()
+        run: python scripts/ci_annotate.py pytest.txt --part 2
 
       - name: Test summary
         if: always()
