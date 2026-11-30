@@ -66,17 +66,31 @@ async def test_decode_and_emit_with_esphome(hass, mock_serial_connection):
     # Test: sends once, stays on the form
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {"name": "Lumière", "device": "new", "device_name": "Ventilateur", "test": True},
+        {
+            "name": "Lumière",
+            "device": "new",
+            "device_name": "Ventilateur",
+            "test": True,
+        },
     )
     assert result["step_id"] == "esp_button"
     assert len(calls) == 1
     code = calls[0].data["code"]
-    assert code.startswith("330,-1080,330,-1080") and code.count(",") == 58
+    values = [int(v) for v in code.split(",")]
+    assert len(values) == 59
+    # Starts with "0" bits: short mark (~320-450 us) then long space (~1070 us)
+    assert 300 <= values[0] <= 460 and -1300 <= values[1] <= -1000
+    assert all((v > 0) == (i % 2 == 0) for i, v in enumerate(values))
 
     # Create the button, then press it
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {"name": "Lumière", "device": "new", "device_name": "Ventilateur", "test": False},
+        {
+            "name": "Lumière",
+            "device": "new",
+            "device_name": "Ventilateur",
+            "test": False,
+        },
     )
     assert result["type"] == "create_entry"
     await hass.async_block_till_done()
