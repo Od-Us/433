@@ -99,6 +99,9 @@ class RFLinkRuntimeData:
     pending_renames: dict[str, str] = field(default_factory=dict)
     # Pending "disconnected for too long" alert timer.
     alert_unsub: Callable[[], None] | None = None
+    # Set while the entry is unloaded or Home Assistant stops: the disconnection
+    # caused by closing the port must not arm the alert again.
+    stopping: bool = False
 
 
 type RFLinkConfigEntry = ConfigEntry[RFLinkRuntimeData]
@@ -234,6 +237,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: RFLinkConfigEntry) -> bo
     _update_disconnect_alert(hass, entry, False)
 
     async def _stop(_: Event) -> None:
+        _stop_alert(entry)
         await hub.stop()
 
     entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _stop))
@@ -291,6 +295,16 @@ def _issue_id(entry: ConfigEntry) -> str:
 
 
 @callback
+def _stop_alert(entry: RFLinkConfigEntry) -> None:
+    """Cancel the disconnection alert for good (unload / shutdown)."""
+    runtime = entry.runtime_data
+    runtime.stopping = True
+    if runtime.alert_unsub is not None:
+        runtime.alert_unsub()
+        runtime.alert_unsub = None
+
+
+@callback
 def _update_disconnect_alert(
     hass: HomeAssistant, entry: RFLinkConfigEntry, connected: bool
 ) -> None:
@@ -303,6 +317,8 @@ def _update_disconnect_alert(
         runtime.alert_unsub = None
     if connected:
         ir.async_delete_issue(hass, DOMAIN, _issue_id(entry))
+        return
+    if runtime.stopping:
         return
     minutes = int(_settings(entry).get(CONF_ALERT_AFTER, DEFAULT_ALERT_AFTER))
     if minutes <= 0:
@@ -350,9 +366,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: RFLinkConfigEntry) -> b
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
         runtime = entry.runtime_data
-        if runtime.alert_unsub is not None:
-            runtime.alert_unsub()
-            runtime.alert_unsub = None
+        _stop_alert(entry)
         await runtime.hub.stop()
         ir.async_delete_issue(hass, DOMAIN, _issue_id(entry))
     return unload_ok

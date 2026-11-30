@@ -50,6 +50,9 @@ async def test_decode_and_emit_with_esphome(hass, mock_serial_connection):
         result["flow_id"], {"next_step_id": "monitor"}
     )
     result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"level": "raw", "raw_mode": "off"}
+    )
+    result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"level": "raw", "raw_mode": "off", "line": seq}
     )
     result = await hass.config_entries.options.async_configure(

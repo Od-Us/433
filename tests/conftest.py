@@ -9,6 +9,18 @@ def auto_enable_custom_integrations(enable_custom_integrations):
     yield
 
 
+@pytest.fixture(autouse=True)
+async def unload_rflink_entries(hass):
+    """Unload the entries a test left loaded (closes the port, stops timers)."""
+    yield
+    from homeassistant.config_entries import ConfigEntryState
+
+    for entry in hass.config_entries.async_entries("rflink_ui"):
+        if entry.state is ConfigEntryState.LOADED:
+            await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
 class MockStreamReader:
     """Mock StreamReader that reads from an asyncio.Queue."""
 

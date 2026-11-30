@@ -206,6 +206,13 @@ async def test_options_flow_binary_sensors(hass, mock_serial_connection):
             "name": "Learned Bin Sensor",
         },
     )
+    # A Kaku device already exists: the flow asks whether this is a new device
+    # or an additional id of the existing one.
+    assert result["step_id"] == "learned_target"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"target": "new", "name": "Learned Bin Sensor"},
+    )
     assert result["step_id"] == "select_type"
 
     # Select device type as Binary Sensor

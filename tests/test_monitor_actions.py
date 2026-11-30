@@ -20,11 +20,17 @@ def _seq(hub, raw):
     return str(next(e["seq"] for e in hub.history if e["raw"] == raw))
 
 
-async def _open_monitor(hass, entry):
+async def _open_monitor(hass, entry, level="decoded"):
     result = await hass.config_entries.options.async_init(entry.entry_id)
-    return await hass.config_entries.options.async_configure(
+    result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "monitor"}
     )
+    if level != "decoded":
+        # The lines offered for selection are those of the displayed level.
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {"level": level, "raw_mode": "off"}
+        )
+    return result
 
 
 async def test_detail_shows_every_pulse(hass, mock_serial_connection):
@@ -34,7 +40,7 @@ async def test_detail_shows_every_pulse(hass, mock_serial_connection):
     raw = f"20;05;DEBUG;Pulses=120;Pulses(uSec)={pulses};"
     hub.handle_line(raw)
 
-    result = await _open_monitor(hass, entry)
+    result = await _open_monitor(hass, entry, "raw")
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"level": "raw", "raw_mode": "off", "line": _seq(hub, raw)}
     )
@@ -127,7 +133,7 @@ async def test_decode_ev1527_from_pulses(hass, mock_serial_connection):
     raw = f"20;06;DEBUG;Pulses={len(pulses)};Pulses(uSec)={','.join(map(str, pulses))};"
     hub.handle_line(raw)
 
-    result = await _open_monitor(hass, entry)
+    result = await _open_monitor(hass, entry, "raw")
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"level": "raw", "raw_mode": "off", "line": _seq(hub, raw)}
     )
@@ -158,7 +164,7 @@ async def test_decode_real_capture_and_create_device(hass, mock_serial_connectio
     hub = entry.runtime_data.hub
     hub.handle_line(REAL_EV1527)
 
-    result = await _open_monitor(hass, entry)
+    result = await _open_monitor(hass, entry, "raw")
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {"level": "raw", "raw_mode": "off", "line": _seq(hub, REAL_EV1527)},
