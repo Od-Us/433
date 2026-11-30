@@ -48,10 +48,12 @@ from .const import (
     OPT_SETTINGS,
     SENSOR_UNIQUE_ID_PREFIX,
     UNIQUE_ID_PREFIXES,
+    signal_command_rx,
     signal_connection,
     signal_remote,
     signal_update,
 )
+from .devices import command_from_packet
 from .hub import RFLinkHub
 from .protocol import SENSOR_FIELDS, Packet
 
@@ -190,6 +192,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: RFLinkConfigEntry) -> bo
             async_dispatcher_send(
                 hass, signal_remote(entry_id, packet.remote_id), packet.fields
             )
+        # Presses of a real remote whose buttons were learned as commands.
+        if command := command_from_packet(packet.protocol, packet.fields):
+            async_dispatcher_send(hass, signal_command_rx(entry_id), command)
         hass.bus.async_fire(
             EVENT_RECEIVED,
             {

@@ -359,3 +359,13 @@ def test_repeat_code():
     assert dec.repeat_code("300, -900 ,900,-12000", 2, 5000) == (
         "300,-900,900,-5000,300,-900,900"
     )
+
+
+def test_check_esphome_code():
+    good = ",".join(["330", "-1080"] * 6)
+    assert dec.check_esphome_code(good) is None
+    assert "short" in dec.check_esphome_code("330,-1080")
+    assert "start" in dec.check_esphome_code("-" + good)
+    assert "alternate" in dec.check_esphome_code("330,1080," + good)
+    assert "range" in dec.check_esphome_code("10,-1080," + good)
+    assert "number" in dec.check_esphome_code("abc," + good)

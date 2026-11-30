@@ -183,3 +183,135 @@ async def test_manual_button_of_existing_device(hass, mock_serial_connection):
     (button,) = entry.options["buttons"].values()
     assert button["command"] == "10;Unitec;1a4a;4;OFF;"
     assert button["device_id"] == "Kaku_41_1"
+
+
+REMOTE = {
+    "buttons": {
+        "b1": {
+            "name": "Lampe",
+            "command": "10;Kaku;41;1;ON;",
+            "device_id": "remote_b1",
+            "device_name": "Salon",
+        },
+        "b2": {
+            "name": "Tout éteindre",
+            "command": "10;NewKaku;00c3a01;2;OFF;",
+            "device_id": "remote_b1",
+            "device_name": "Salon",
+        },
+        "b3": {
+            "name": "Ventilateur",
+            "transport": "esphome",
+            "code": ",".join(["330", "-1080"] * 6),
+            "device_id": "remote_b1",
+            "device_name": "Salon",
+        },
+    }
+}
+
+
+def _event_entity(hass):
+    from homeassistant.helpers import entity_registry as er
+
+    return er.async_get(hass).async_get_entity_id(
+        "event", DOMAIN, "rflink_buttons_event_remote_b1"
+    )
+
+
+async def test_learned_buttons_event(hass, mock_serial_connection):
+    entry = await _setup(hass, REMOTE)
+    hub = entry.runtime_data.hub
+    entity_id = _event_entity(hass)
+    assert entity_id is not None
+    state = hass.states.get(entity_id)
+    # ESPHome codes cannot be recognised on reception
+    assert sorted(state.attributes["event_types"]) == ["Lampe", "Tout éteindre"]
+
+    hub.handle_line("20;30;Kaku;ID=41;SWITCH=1;CMD=ON;")
+    await hass.async_block_till_done()
+    state = hass.states.get(entity_id)
+    assert state.attributes["event_type"] == "Lampe"
+    first = state.state
+
+    # Repeated report of the same press: ignored
+    hub.handle_line("20;31;Kaku;ID=41;SWITCH=1;CMD=ON;")
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == first
+
+    # Another button (case of the id does not matter)
+    hub.handle_line("20;32;NewKaku;ID=00C3A01;SWITCH=2;CMD=OFF;")
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).attributes["event_type"] == "Tout éteindre"
+
+    # A command that is not a learned button
+    hub.handle_line("20;33;Kaku;ID=41;SWITCH=1;CMD=OFF;")
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).attributes["event_type"] == "Tout éteindre"
+
+
+async def test_edit_and_remove_buttons(hass, mock_serial_connection):
+    entry = await _setup(hass, REMOTE)
+
+    # Edit the command of an RFLink button
+    result = await _menu(hass, entry, "edit")
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"device_id": "[cmd] b1"}
+    )
+    assert result["step_id"] == "edit_button"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "name": "Lampe",
+            "signal": "pas une commande",
+            "device": "remote|remote_b1|Salon",
+        },
+    )
+    assert result["errors"] == {"signal": "invalid_command"}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "name": "Lampe éteinte",
+            "signal": "10;Kaku;41;1;OFF;",
+            "device": "remote|remote_b1|Salon",
+        },
+    )
+    assert result["type"] == "create_entry"
+    assert entry.options["buttons"]["b1"]["command"] == "10;Kaku;41;1;OFF;"
+    assert entry.options["buttons"]["b1"]["name"] == "Lampe éteinte"
+    await hass.async_block_till_done()
+    state = hass.states.get(_event_entity(hass))
+    assert "Lampe éteinte" in state.attributes["event_types"]
+
+    # Edit the code of an ESPHome button: checked
+    result = await _menu(hass, entry, "edit")
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"device_id": "[cmd] b3"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "name": "Ventilateur",
+            "signal": "330,330",
+            "device": "remote|remote_b1|Salon",
+        },
+    )
+    assert result["errors"] == {"signal": "invalid_code"}
+
+    # Remove one button
+    result = await _menu(hass, entry, "remove")
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"device_id": "[cmd] b2"}
+    )
+    assert result["type"] == "create_entry"
+    assert set(entry.options["buttons"]) == {"b1", "b3"}
+
+    # Remove the whole virtual remote: buttons and event entity go away
+    result = await _menu(hass, entry, "remove")
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"device_id": "[remote] remote_b1"}
+    )
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+    assert entry.options["buttons"] == {}
+    assert _event_entity(hass) is None
+    assert hass.states.async_entity_ids("button") == []

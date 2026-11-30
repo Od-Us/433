@@ -4,23 +4,41 @@ An event entity fires every time the button is pressed, which is what
 automations want for remotes (a switch entity only keeps the last state and
 misses repeated presses of the same button).
 
-Two flavours:
+Three flavours:
 * one button: device id ``protocol_id_switch`` (e.g. ``Kaku_41_1``);
 * whole remote: device id ``protocol_id`` (e.g. ``Kaku_41``), the pressed
-  button is available in the ``button`` attribute of the event.
+  button is available in the ``button`` attribute of the event;
+* learned buttons: one entity per device holding command buttons (virtual
+  remote or configured device). When the real remote sends one of these
+  commands, the event type is the name of the matching button. Only commands
+  decoded by the RFLink firmware are recognised (not ESPHome raw codes).
 """
 
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any
 
 from homeassistant.components.event import EventDeviceClass, EventEntity
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import RFLinkConfigEntry
-from .const import OPT_EVENTS, UNIQUE_ID_PREFIXES, device_config_name, signal_remote
+from .const import (
+    BUTTONS_EVENT_UNIQUE_ID_PREFIX,
+    DOMAIN,
+    OPT_BUTTONS,
+    OPT_EVENTS,
+    TRANSPORT_ESPHOME,
+    UNIQUE_ID_PREFIXES,
+    device_config_name,
+    signal_command_rx,
+    signal_remote,
+)
 from .entity import DeviceHandle, RFLinkEntity, async_setup_dynamic_platform
 from .protocol import split_device_id, split_remote_id
 
@@ -89,6 +107,127 @@ async def async_setup_entry(
     await async_setup_dynamic_platform(
         hass, entry, async_add_entities, OPT_EVENTS, factory
     )
+    await _async_setup_learned_buttons(hass, entry, async_add_entities)
+
+
+def learned_button_maps(buttons: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Per device: received command (upper case) -> button name.
+
+    Only buttons sending an RFLink command: the firmware decodes the real
+    remote, so its presses can be recognised without the raw pulse mode.
+    """
+    out: dict[str, dict[str, Any]] = {}
+    for button_id, cfg in buttons.items():
+        if not isinstance(cfg, dict) or cfg.get("transport") == TRANSPORT_ESPHOME:
+            continue
+        command = str(cfg.get("command") or "").strip()
+        if not command:
+            continue
+        device_id = cfg.get("device_id") or f"remote_{button_id}"
+        item = out.setdefault(device_id, {"commands": {}, "device_name": None})
+        item["commands"][command.upper()] = cfg.get("name") or command
+        if cfg.get("device_name"):
+            item["device_name"] = cfg["device_name"]
+    return out
+
+
+async def _async_setup_learned_buttons(
+    hass: HomeAssistant,
+    entry: RFLinkConfigEntry,
+    async_add_entities: AddEntitiesCallback,
+) -> None:
+    """One event entity per device with learned buttons, kept in sync."""
+    entities: dict[str, LearnedButtonsEvent] = {}
+    ent_reg = er.async_get(hass)
+
+    async def _sync() -> None:
+        wanted = learned_button_maps(dict(entry.options.get(OPT_BUTTONS, {})))
+        for device_id in list(entities):
+            if device_id not in wanted:
+                entity = entities.pop(device_id)
+                if entity.hass is not None:
+                    await entity.async_remove(force_remove=True)
+        # Registry entries of devices without learned buttons any more.
+        for reg in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
+            unique_id = reg.unique_id or ""
+            if (
+                unique_id.startswith(BUTTONS_EVENT_UNIQUE_ID_PREFIX)
+                and unique_id[len(BUTTONS_EVENT_UNIQUE_ID_PREFIX) :] not in wanted
+            ):
+                ent_reg.async_remove(reg.entity_id)
+        new: list[LearnedButtonsEvent] = []
+        for device_id, item in wanted.items():
+            if device_id in entities:
+                entities[device_id].set_buttons(item["commands"])
+            else:
+                entities[device_id] = LearnedButtonsEvent(entry, device_id, item)
+                new.append(entities[device_id])
+        if new:
+            async_add_entities(new)
+
+    await _sync()
+    entry.runtime_data.platform_syncs.append(_sync)
+
+
+class LearnedButtonsEvent(EventEntity):
+    """Which learned button of the real remote was pressed."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_translation_key = "learned_buttons"
+    _attr_device_class = EventDeviceClass.BUTTON
+    # The gateway may report one press several times (repeated frames).
+    DEBOUNCE = 1.0
+
+    def __init__(
+        self, entry: RFLinkConfigEntry, device_id: str, item: dict[str, Any]
+    ) -> None:
+        self._entry = entry
+        self._device_id = device_id
+        self._attr_unique_id = f"{BUTTONS_EVENT_UNIQUE_ID_PREFIX}{device_id}"
+        if item.get("device_name"):
+            self._attr_device_info = DeviceInfo(
+                identifiers={(DOMAIN, device_id)},
+                name=item["device_name"],
+                manufacturer="RFLink",
+                model="Virtual remote",
+                via_device=(DOMAIN, entry.entry_id),
+            )
+        else:
+            self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, device_id)})
+        self._commands: dict[str, str] = {}
+        self._last: tuple[str, float] = ("", 0.0)
+        self.set_buttons(item["commands"], write=False)
+
+    @callback
+    def set_buttons(self, commands: dict[str, str], write: bool = True) -> None:
+        if commands == self._commands:
+            return
+        self._commands = dict(commands)
+        self._attr_event_types = sorted(set(commands.values()))
+        if write and self.hass is not None:
+            self.async_write_ha_state()
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass, signal_command_rx(self._entry.entry_id), self._received
+            )
+        )
+
+    @callback
+    def _received(self, command: str) -> None:
+        name = self._commands.get(command.strip().upper())
+        if name is None:
+            return
+        now = time.monotonic()
+        if self._last[0] == name and now - self._last[1] < self.DEBOUNCE:
+            self._last = (name, now)
+            return
+        self._last = (name, now)
+        _LOGGER.debug("Learned button pressed on %s: %s", self._device_id, name)
+        self._trigger_event(name, {"command": command})
+        self.async_write_ha_state()
 
 
 class RFLinkEvent(RFLinkEntity, EventEntity):

@@ -44,9 +44,9 @@
           "add_learned": "Ajouter un appareil détecté",
           "add_manual": "Ajouter un appareil manuellement",
           "remote": "Apprendre les boutons d'une télécommande",
-          "edit": "Modifier un appareil (nom, ID supplémentaires, réglages)",
+          "edit": "Modifier un appareil ou un bouton (nom, ID, commande, réglages)",
           "modify": "Changer l'ID principal d'un appareil",
-          "remove": "Supprimer un appareil",
+          "remove": "Supprimer un appareil, un bouton ou une télécommande virtuelle",
           "monitor": "Moniteur des signaux (décodé / brut)",
           "settings": "Réglages de la passerelle",
           "backup": "Sauvegarder / restaurer la configuration"
@@ -286,6 +286,17 @@
           "name": "Nom du bouton",
           "action": "Ensuite"
         }
+      },
+      "edit_button": {
+        "title": "Modifier un bouton",
+        "description": "Signal émis : {how}.\n\nCochez **Tester** et validez pour l'émettre une fois sans enregistrer.\n\n{result}",
+        "data": {
+          "name": "Nom du bouton",
+          "signal": "Commande ou code",
+          "device": "Appareil",
+          "device_name": "Nom du nouvel appareil",
+          "test": "Tester (émettre maintenant, sans enregistrer)"
+        }
       }
     },
     "error": {
@@ -304,7 +315,8 @@
       "compare_too_few": "Sélectionnez au moins deux codes différents.",
       "nothing_received": "Aucun signal exploitable reçu depuis l'ouverture de la fenêtre : appuyez à nouveau sur le bouton (près de la passerelle), puis validez.",
       "esp_needed": "Ce signal n'est pas décodé par RFLink : configurez l'émetteur ESPHome (réglages de la passerelle) pour pouvoir le réémettre.",
-      "not_a_command": "Ce signal est une mesure, pas une commande : il ne peut pas devenir un bouton."
+      "not_a_command": "Ce signal est une mesure, pas une commande : il ne peut pas devenir un bouton.",
+      "invalid_code": "Code ESPHome invalide (voir le message ci-dessous)."
     },
     "abort": {
       "already_configured": "Cet appareil est déjà configuré.",
@@ -401,6 +413,9 @@
             }
           }
         }
+      },
+      "learned_buttons": {
+        "name": "Bouton de télécommande"
       }
     }
   },

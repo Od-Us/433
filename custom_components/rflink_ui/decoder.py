@@ -562,3 +562,30 @@ def repeat_code(code: str, repeats: int, gap: int) -> str:
 def esphome_code(pulses: list[int]) -> str:
     """``330,-1080,...`` string for an ESPHome transmit_raw action."""
     return ",".join(str(v) for v in pulses)
+
+
+def check_esphome_code(code: str) -> str | None:
+    """Error message for an invalid ESPHome raw code, None if it is valid.
+
+    Same rules as the ESPHome firmware proposed for RF433Link: at least 10
+    durations, 50 µs to 100 ms, starting with a mark, marks (> 0) and spaces
+    (< 0) alternating.
+    """
+    values: list[int] = []
+    for part in code.replace(" ", "").replace("\n", "").split(","):
+        if not part:
+            continue
+        try:
+            values.append(int(part))
+        except ValueError:
+            return f"not a number: {part!r}"
+    if len(values) < 10:
+        return f"too short ({len(values)} durations)"
+    if values[0] < 0:
+        return "must start with a mark (> 0)"
+    for index, value in enumerate(values):
+        if not 50 <= abs(value) <= 100000:
+            return f"duration out of range at position {index}: {value}"
+        if index and (value > 0) == (values[index - 1] > 0):
+            return f"marks and spaces do not alternate at position {index}"
+    return None

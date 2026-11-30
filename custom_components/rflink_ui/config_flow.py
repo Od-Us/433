@@ -79,6 +79,7 @@ from .decoder import (
     TIMING_RELATIVE,
     TIMING_TAIL,
     TIMING_TRIMMED,
+    check_esphome_code,
     decode,
     encode_result,
     esphome_code,
@@ -297,6 +298,7 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
         self._temp_device_id: str | None = None
         self._temp_name: str | None = None
         self._edit_key: str = OPT_SWITCHES
+        self._edit_button: str = ""
         self._monitor: dict[str, Any] = {
             "level": LEVEL_DECODED,
             "raw_mode": "off",
@@ -2390,17 +2392,130 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
         }[key]
         return [(platform, f"{UNIQUE_ID_PREFIXES[key]}{dev_id}")]
 
+    def _button_target(self, button_id: str, cfg: dict[str, Any]) -> str:
+        device_id = cfg.get("device_id") or f"remote_{button_id}"
+        if cfg.get("device_name"):
+            return f"remote|{device_id}|{cfg['device_name']}"
+        return f"dev|{device_id}"
+
+    def _button_choices(self) -> dict[str, str]:
+        """Command buttons, labelled "device › button (how it is sent)"."""
+        devices = self._command_devices()
+        choices: dict[str, str] = {}
+        for button_id, cfg in self.options[OPT_BUTTONS].items():
+            if not isinstance(cfg, dict):
+                continue
+            device = devices.get(self._button_target(button_id, cfg), "?")
+            device = device.split(" (")[0]
+            how = (
+                "ESPHome"
+                if cfg.get("transport") == TRANSPORT_ESPHOME
+                else f"RFLink {cfg.get('command', '')}"
+            )
+            choices[f"[cmd] {button_id}"] = self._txt(
+                f"{device} › {cfg.get('name', button_id)} (button, {how})",
+                f"{device} › {cfg.get('name', button_id)} (bouton, {how})",
+            )
+        return choices
+
+    async def async_step_edit_button(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Edit the name, the command (or ESPHome code) and the device of a button."""
+        button_id = self._edit_button
+        cfg = dict(self.options[OPT_BUTTONS].get(button_id) or {})
+        if not cfg:
+            return await self.async_step_init()
+        esphome = cfg.get("transport") == TRANSPORT_ESPHOME
+        errors: dict[str, str] = {}
+        result_text = ""
+        values = {
+            "name": cfg.get("name", ""),
+            "signal": cfg.get("code" if esphome else "command", ""),
+            "device": self._button_target(button_id, cfg),
+            "device_name": "",
+        }
+        if user_input is not None:
+            values = {
+                "name": (user_input.get("name") or "").strip(),
+                "signal": (user_input.get("signal") or "").strip(),
+                "device": user_input.get("device", values["device"]),
+                "device_name": (user_input.get("device_name") or "").strip(),
+            }
+            if not values["name"]:
+                errors["name"] = "missing_name"
+            if esphome:
+                if problem := check_esphome_code(values["signal"]):
+                    errors["signal"] = "invalid_code"
+                    result_text = f"❌ {problem}"
+            elif not valid_command(values["signal"]):
+                errors["signal"] = "invalid_command"
+            if values["device"] == "new" and not values["device_name"]:
+                errors["device_name"] = "missing_name"
+            if not errors and user_input.get("test"):
+                result_text = await self._async_remote_test(
+                    {"transport": TRANSPORT_ESPHOME, "code": values["signal"]}
+                    if esphome
+                    else {"transport": "rflink", "command": values["signal"]}
+                )
+            elif not errors:
+                new: dict[str, Any] = {"name": values["name"]}
+                if esphome:
+                    new |= {"transport": TRANSPORT_ESPHOME, "code": values["signal"]}
+                else:
+                    new["command"] = values["signal"]
+                self._attach_button(
+                    button_id, new, values["device"], values["device_name"]
+                )
+                return self._save()
+
+        return self.async_show_form(
+            step_id="edit_button",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        "name", description={"suggested_value": values["name"]}
+                    ): str,
+                    vol.Required(
+                        "signal", description={"suggested_value": values["signal"]}
+                    ): TextSelector(TextSelectorConfig(multiline=esphome)),
+                    vol.Required("device", default=values["device"]): vol.In(
+                        self._command_devices()
+                    ),
+                    vol.Optional("device_name"): str,
+                    vol.Optional("test", default=False): bool,
+                }
+            ),
+            description_placeholders={
+                "how": (
+                    self._txt(
+                        "ESPHome raw code (marks > 0, spaces < 0, in µs)",
+                        "code brut ESPHome (impulsions > 0, silences < 0, en µs)",
+                    )
+                    if esphome
+                    else self._txt(
+                        "RFLink command `10;Protocol;ID;Switch;Command;`",
+                        "commande RFLink `10;Protocole;ID;Bouton;Commande;`",
+                    )
+                ),
+                "result": result_text,
+            },
+            errors=errors,
+        )
+
     async def async_step_edit(
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.ConfigFlowResult:
-        """Choose the device to edit."""
-        choices = self._device_choices()
+        """Choose the device (or command button) to edit."""
+        choices = self._device_choices() | self._button_choices()
         if not choices:
             return self.async_abort(reason="no_configured_devices")
         if user_input is not None:
-            self._edit_key, self._temp_device_id = self._split_choice(
-                user_input["device_id"]
-            )
+            selection = user_input["device_id"]
+            if selection.startswith("[cmd] "):
+                self._edit_button = selection[6:]
+                return await self.async_step_edit_button()
+            self._edit_key, self._temp_device_id = self._split_choice(selection)
             return await self.async_step_edit_device()
         return self.async_show_form(
             step_id="edit",
@@ -2584,14 +2699,17 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.ConfigFlowResult:
         """Remove a device or a command button."""
-        choices = self._device_choices()
+        choices = self._device_choices() | self._button_choices()
+        remotes: dict[str, str] = {}
         for button_id, cfg in self.options[OPT_BUTTONS].items():
-            label = self._txt("Command", "Commande")
-            name = cfg.get("name", button_id) if isinstance(cfg, dict) else button_id
-            command = cfg.get("command", "") if isinstance(cfg, dict) else ""
-            if isinstance(cfg, dict) and cfg.get("transport") == TRANSPORT_ESPHOME:
-                command = "ESPHome"
-            choices[f"[cmd] {button_id}"] = f"{name} ({label}, {command})"
+            if isinstance(cfg, dict) and cfg.get("device_name"):
+                device_id = cfg.get("device_id") or f"remote_{button_id}"
+                remotes[f"[remote] {device_id}"] = self._txt(
+                    f"{cfg['device_name']} (whole virtual remote, all its buttons)",
+                    f"{cfg['device_name']} (télécommande virtuelle entière, tous "
+                    "ses boutons)",
+                )
+        choices |= remotes
         if not choices:
             return self.async_abort(reason="no_configured_devices")
 
@@ -2599,6 +2717,15 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             selection = user_input["device_id"]
             if selection.startswith("[cmd] "):
                 self.options[OPT_BUTTONS].pop(selection[6:], None)
+                return self._save()
+            if selection.startswith("[remote] "):
+                device_id = selection[9:]
+                for button_id, cfg in list(self.options[OPT_BUTTONS].items()):
+                    if (
+                        isinstance(cfg, dict)
+                        and (cfg.get("device_id") or f"remote_{button_id}") == device_id
+                    ):
+                        del self.options[OPT_BUTTONS][button_id]
                 return self._save()
             key, dev_id = self._split_choice(selection)
             self.options[key].pop(dev_id, None)

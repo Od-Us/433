@@ -44,9 +44,9 @@
           "add_learned": "Add recently detected device (Learning mode)",
           "add_manual": "Add device manually",
           "remote": "Learn the buttons of a remote",
-          "edit": "Edit a device (name, additional IDs, settings)",
+          "edit": "Edit a device or a button (name, ids, command, settings)",
           "modify": "Change the primary ID of a device",
-          "remove": "Remove device",
+          "remove": "Remove a device, a button or a virtual remote",
           "monitor": "Signal monitor (decoded / raw)",
           "settings": "Gateway settings",
           "backup": "Backup / restore the configuration"
@@ -286,6 +286,17 @@
           "name": "Button name",
           "action": "Next"
         }
+      },
+      "edit_button": {
+        "title": "Edit a button",
+        "description": "Signal sent: {how}.\n\nCheck **Test** and submit to send it once without saving.\n\n{result}",
+        "data": {
+          "name": "Button name",
+          "signal": "Command or code",
+          "device": "Device",
+          "device_name": "Name of the new device",
+          "test": "Test (send now, without saving)"
+        }
       }
     },
     "error": {
@@ -304,7 +315,8 @@
       "compare_too_few": "Select at least two different codes.",
       "nothing_received": "No usable signal received since the window opened: press the button again (near the gateway), then submit.",
       "esp_needed": "This signal is not decoded by RFLink: configure the ESPHome transmitter (gateway settings) to re-emit it.",
-      "not_a_command": "This signal is a measurement, not a command: it cannot be a button."
+      "not_a_command": "This signal is a measurement, not a command: it cannot be a button.",
+      "invalid_code": "Invalid ESPHome code (see the message below)."
     },
     "abort": {
       "already_configured": "This device is already configured.",
@@ -401,6 +413,9 @@
             }
           }
         }
+      },
+      "learned_buttons": {
+        "name": "Remote button"
       }
     }
   },

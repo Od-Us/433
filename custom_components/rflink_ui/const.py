@@ -70,6 +70,14 @@ def signal_remote(entry_id: str, remote_id: str) -> str:
     return f"{DOMAIN}_{entry_id}_remote_{remote_id}"
 
 
+def signal_command_rx(entry_id: str) -> str:
+    """Gateway command equivalent to a received packet (``10;...;``)."""
+    return f"{DOMAIN}_{entry_id}_command_rx"
+
+
+BUTTONS_EVENT_UNIQUE_ID_PREFIX = "rflink_buttons_event_"
+
+
 def signal_connection(entry_id: str) -> str:
     """Dispatcher signal for gateway connection changes."""
     return f"{DOMAIN}_{entry_id}_connection"
