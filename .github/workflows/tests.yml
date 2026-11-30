@@ -1,0 +1,55 @@
+name: Home Assistant tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Install Home Assistant test environment
+        run: |
+          python -m pip install --upgrade pip
+          # pytest-homeassistant-custom-component pins a matching homeassistant
+          pip install pytest-homeassistant-custom-component serialx rf-protocols
+          pip freeze | grep -iE "^(homeassistant|pytest-homeassistant|pytest)==" | tee versions.txt
+
+      - name: Run Home Assistant tests
+        run: |
+          set -o pipefail
+          python -m pytest tests -p no:cacheprovider --asyncio-mode auto \
+            -W ignore::pytest.PytestAssertRewriteWarning \
+            -rfE --tb=short -q 2>&1 | tee pytest.txt
+
+      - name: Test summary
+        if: always()
+        run: |
+          {
+            echo "## Home Assistant tests"
+            echo '```'
+            cat versions.txt 2>/dev/null
+            echo '```'
+            echo '```'
+            # Failures section + final counts, kept short for the summary page
+            sed -n '/short test summary info/,$p' pytest.txt 2>/dev/null | cut -c1-300 | head -150
+            tail -n 3 pytest.txt 2>/dev/null
+            echo '```'
+            echo "<details><summary>Failure details</summary>"
+            echo
+            echo '```'
+            sed -n '/= FAILURES =/,/short test summary info/p' pytest.txt 2>/dev/null | cut -c1-240 | head -400
+            sed -n '/= ERRORS =/,/short test summary info/p' pytest.txt 2>/dev/null | cut -c1-240 | head -200
+            echo '```'
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
