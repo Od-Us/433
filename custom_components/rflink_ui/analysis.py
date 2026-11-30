@@ -221,9 +221,9 @@ def _checksums(frames: list[str]) -> list[Checksum]:
     for width in (8, 4, 1):
         if length - width < 8:
             continue
-        datas = [f[:-width] for f in frames]
+        payloads = [f[:-width] for f in frames]
         checks = [int(f[-width:], 2) for f in frames]
-        distinct = len(set(datas))
+        distinct = len(set(payloads))
         if width == 1:
             funcs: list[tuple[str, Callable[[str], int]]] = [
                 ("parity", lambda b: b.count("1") & 1)
@@ -240,7 +240,7 @@ def _checksums(frames: list[str]) -> list[Checksum]:
         # The checksum may skip a preamble/ID at the start: try data starts.
         for data_start in starts:
             for name, func in funcs:
-                computed = [func(d[data_start:]) for d in datas]
+                computed = [func(d[data_start:]) for d in payloads]
                 xors = {c ^ v for c, v in zip(checks, computed, strict=True)}
                 if len(xors) == 1:
                     found.append(
