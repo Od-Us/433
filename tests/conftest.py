@@ -18,7 +18,7 @@ async def unload_rflink_entries(hass):
     for entry in hass.config_entries.async_entries("rflink_ui"):
         if entry.state is ConfigEntryState.LOADED:
             await hass.config_entries.async_unload(entry.entry_id)
-    await hass.async_block_till_done(wait_background_tasks=True)
+    await hass.async_block_till_done()
 
 
 class MockStreamReader:

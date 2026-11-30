@@ -48,6 +48,10 @@ async def test_monitor_decoded_and_raw(hass, mock_serial_connection):
 
     # Closing the window switches the debug mode off
     hass.config_entries.options.async_abort(result["flow_id"])
-    await hass.async_block_till_done(wait_background_tasks=True)
+    # The debug mode is switched off by a background task.
+    for _ in range(100):
+        if hub.debug_mode is None:
+            break
+        await asyncio.sleep(0.01)
     assert hub.debug_mode is None
     assert b"10;RFUDEBUG=OFF;\n" in mock_serial_connection["writer"].written
