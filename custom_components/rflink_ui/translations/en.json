@@ -47,7 +47,8 @@
           "modify": "Change the primary ID of a device",
           "remove": "Remove device",
           "monitor": "Signal monitor (decoded / raw)",
-          "settings": "Gateway settings"
+          "settings": "Gateway settings",
+          "backup": "Backup / restore the configuration"
         }
       },
       "add_learned": {
@@ -207,6 +208,38 @@
           "device_name": "New device name",
           "test": "Test (send now, do not create)"
         }
+      },
+      "backup": {
+        "title": "Backup / restore",
+        "description": "Save the devices, additional ids, command buttons and settings of this gateway to a JSON file, or restore them (on this gateway or another one).\n\nHome Assistant's own backups also contain this configuration; these files are for moving it, copying it to another gateway or keeping a readable copy. The `rflink_ui.backup` action writes a backup of every gateway (usable in an automation).",
+        "menu_options": {
+          "backup_export": "Export (save) the configuration",
+          "backup_import": "Import (restore) a backup"
+        }
+      },
+      "backup_export": {
+        "title": "Configuration exported",
+        "description": "Contents: {counts}.\n\nFile: `{path}`\n\nThe complete backup is also in the field below: select all its text and copy it to keep it elsewhere. Submit to close.",
+        "data": {
+          "backup": "Backup (JSON)"
+        }
+      },
+      "backup_import": {
+        "title": "Import a backup",
+        "description": "Choose a backup file of the `{folder}` folder, or paste the contents of a backup below (the pasted text is used first).\n\n{error}",
+        "data": {
+          "file": "Backup file",
+          "text": "Or paste the backup (JSON)",
+          "mode": "Restore mode",
+          "settings": "Also restore the gateway settings"
+        }
+      },
+      "backup_confirm": {
+        "title": "Confirm the restore",
+        "description": "Backup of **{source}**.\n\n- Added: {added}\n- Updated: {updated}\n- Skipped (already present, or id used by another device): {skipped}\n- **Removed**: {removed}\n\nEntities are updated without restarting the gateway.",
+        "data": {
+          "confirm": "Apply these changes"
+        }
       }
     },
     "error": {
@@ -219,12 +252,16 @@
       "missing_name": "Please enter a name.",
       "debug_failed": "The gateway did not accept the debug mode command.",
       "invalid_command": "Invalid command: expected 10;protocol;id;switch;command;",
-      "esphome_action_unknown": "Unknown action: check its name (domain.action) and that the ESPHome device is online."
+      "esphome_action_unknown": "Unknown action: check its name (domain.action) and that the ESPHome device is online.",
+      "backup_missing": "Choose a file or paste a backup.",
+      "backup_invalid": "This is not a valid RF433Link backup."
     },
     "abort": {
       "already_configured": "This device is already configured.",
       "no_configured_devices": "No devices configured.",
-      "not_loaded": "The gateway is not loaded."
+      "not_loaded": "The gateway is not loaded.",
+      "backup_done": "Backup done.",
+      "backup_cancelled": "Restore cancelled, nothing changed."
     }
   },
   "entity": {

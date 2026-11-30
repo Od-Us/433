@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import glob
+import os
 import uuid
 from typing import Any
 
@@ -27,10 +28,22 @@ from homeassistant.helpers.selector import (
     TextSelectorConfig,
 )
 from homeassistant.util import dt as dt_util
+from homeassistant.util import slugify
 
+from .backup import (
+    BackupError,
+    build_backup,
+    dumps,
+    merge_options,
+    parse_backup,
+    read_backup_file,
+    summary,
+    write_backup_file,
+)
 from .binary_sensor import _detect_device_class
 from .button import async_send_esphome
 from .const import (
+    BACKUP_DIR,
     CONF_ALERT_AFTER,
     CONF_ESPHOME_ACTION,
     CONF_REPEATS,
@@ -285,6 +298,10 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
         self._command_prefill: str | None = None
         self._decode_bits: int | None = None
         self._decoded_id: str | None = None
+        self._backup: dict[str, Any] = {}
+        self._backup_mode = "merge"
+        self._backup_settings = True
+        self._backup_error = ""
         self._decode_best: Any = None
         self._esp_code = ""
         self._esp_name = ""
@@ -365,6 +382,7 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                 "remove",
                 "monitor",
                 "settings",
+                "backup",
             ],
         )
 
@@ -983,6 +1001,179 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             self.hass.async_create_background_task(
                 hub.async_disable_debug(), "rflink_ui monitor debug off"
             )
+
+    # ------------------------------------------------------- backup/restore
+
+    def _backup_dir(self) -> str:
+        return self.hass.config.path(BACKUP_DIR)
+
+    async def async_step_backup(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        return self.async_show_menu(
+            step_id="backup", menu_options=["backup_export", "backup_import"]
+        )
+
+    async def async_step_backup_export(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Write the configuration to a JSON file and show it for copy."""
+        if user_input is not None:
+            return self.async_abort(reason="backup_done")
+
+        now = dt_util.now()
+        document = build_backup(
+            self.options,
+            self.config_entry.title,
+            self.config_entry.data.get(CONF_PORT, ""),
+            now.isoformat(timespec="seconds"),
+        )
+        text = dumps(document)
+        name = f"rf433link_{slugify(self.config_entry.title)}_{now:%Y%m%d-%H%M%S}.json"
+        try:
+            written = await self.hass.async_add_executor_job(
+                write_backup_file, self._backup_dir(), name, text
+            )
+        except OSError as err:
+            written = self._txt(f"not written ({err})", f"non écrit ({err})")
+
+        counts = ", ".join(
+            f"{n} {LABEL_BY_KEY.get(k, k)}"
+            for k, n in summary(document["options"]).items()
+        )
+        return self.async_show_form(
+            step_id="backup_export",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional(
+                        "backup", description={"suggested_value": text}
+                    ): TextSelector(TextSelectorConfig(multiline=True)),
+                }
+            ),
+            description_placeholders={
+                "path": written,
+                "counts": counts or "-",
+            },
+        )
+
+    def _backup_files(self) -> list[str]:
+        folder = self._backup_dir()
+        if not os.path.isdir(folder):
+            return []
+        files = [f for f in os.listdir(folder) if f.endswith(".json")]
+        return sorted(
+            files, key=lambda f: os.path.getmtime(os.path.join(folder, f)), reverse=True
+        )
+
+    async def async_step_backup_import(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Choose a backup (file or pasted text) and how to restore it."""
+        errors: dict[str, str] = {}
+        files = await self.hass.async_add_executor_job(self._backup_files)
+        if user_input is not None:
+            text = (user_input.get("text") or "").strip()
+            source = user_input.get("file", "")
+            try:
+                if not text and source:
+                    path = os.path.join(self._backup_dir(), os.path.basename(source))
+                    text = await self.hass.async_add_executor_job(
+                        read_backup_file, path
+                    )
+                if not text:
+                    errors["base"] = "backup_missing"
+                else:
+                    self._backup = parse_backup(text)
+                    self._backup_mode = user_input.get("mode", "merge")
+                    self._backup_settings = bool(user_input.get("settings", True))
+                    return await self.async_step_backup_confirm()
+            except (BackupError, OSError) as err:
+                errors["base"] = "backup_invalid"
+                self._backup_error = str(err)
+
+        file_options = {
+            "": self._txt("(none, paste below)", "(aucun, coller ci-dessous)")
+        }
+        file_options |= {f: f for f in files}
+        return self.async_show_form(
+            step_id="backup_import",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional("file", default=files[0] if files else ""): vol.In(
+                        file_options
+                    ),
+                    vol.Optional("text"): TextSelector(
+                        TextSelectorConfig(multiline=True)
+                    ),
+                    vol.Required("mode", default="merge"): vol.In(
+                        {
+                            "merge": self._txt(
+                                "Add the missing devices (keep the current ones)",
+                                "Ajouter les appareils manquants (garder les actuels)",
+                            ),
+                            "overwrite": self._txt(
+                                "Add and update with the backup values",
+                                "Ajouter et mettre à jour avec la sauvegarde",
+                            ),
+                            "replace": self._txt(
+                                "Replace all devices by the backup",
+                                "Remplacer tous les appareils par la sauvegarde",
+                            ),
+                        }
+                    ),
+                    vol.Optional("settings", default=True): bool,
+                }
+            ),
+            description_placeholders={
+                "folder": self._backup_dir(),
+                "error": self._backup_error,
+            },
+            errors=errors,
+        )
+
+    async def async_step_backup_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Preview what the restore changes, then apply it."""
+        imported = self._backup["options"]
+        merged, report = merge_options(
+            self.options,
+            imported,
+            replace=self._backup_mode == "replace",
+            overwrite=self._backup_mode == "overwrite",
+            include_settings=self._backup_settings,
+        )
+        if user_input is not None:
+            if not user_input.get("confirm"):
+                return self.async_abort(reason="backup_cancelled")
+            self.options = merged
+            return self._save()
+
+        removed = [
+            item
+            for key in (*DEVICE_OPTION_KEYS, OPT_BUTTONS)
+            for item in self.options.get(key, {})
+            if item not in merged.get(key, {})
+        ]
+
+        def listing(ids: list[str]) -> str:
+            if not ids:
+                return "-"
+            text = ", ".join(f"`{i}`" for i in ids[:30])
+            return text + (f" (+{len(ids) - 30})" if len(ids) > 30 else "")
+
+        gateway = self._backup.get("gateway", {})
+        return self.async_show_form(
+            step_id="backup_confirm",
+            data_schema=vol.Schema({vol.Required("confirm", default=False): bool}),
+            description_placeholders={
+                "source": f"{gateway.get('title', '?')}",
+                "added": listing(report["added"]),
+                "updated": listing(report["updated"]),
+                "skipped": listing(report["skipped"]),
+                "removed": listing(removed),
+            },
+        )
 
     async def async_step_settings(
         self, user_input: dict[str, Any] | None = None

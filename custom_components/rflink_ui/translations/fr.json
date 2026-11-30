@@ -47,7 +47,8 @@
           "modify": "Changer l'ID principal d'un appareil",
           "remove": "Supprimer un appareil",
           "monitor": "Moniteur des signaux (décodé / brut)",
-          "settings": "Réglages de la passerelle"
+          "settings": "Réglages de la passerelle",
+          "backup": "Sauvegarder / restaurer la configuration"
         }
       },
       "add_learned": {
@@ -207,6 +208,38 @@
           "device_name": "Nom du nouvel appareil",
           "test": "Tester (envoyer maintenant, sans créer)"
         }
+      },
+      "backup": {
+        "title": "Sauvegarde / restauration",
+        "description": "Enregistrez les appareils, ID supplémentaires, boutons de commande et réglages de cette passerelle dans un fichier JSON, ou restaurez-les (sur cette passerelle ou une autre).\n\nLes sauvegardes de Home Assistant contiennent déjà cette configuration ; ces fichiers servent à la déplacer, la copier vers une autre passerelle ou en garder une copie lisible. L'action `rflink_ui.backup` sauvegarde toutes les passerelles (utilisable dans une automatisation).",
+        "menu_options": {
+          "backup_export": "Exporter (sauvegarder) la configuration",
+          "backup_import": "Importer (restaurer) une sauvegarde"
+        }
+      },
+      "backup_export": {
+        "title": "Configuration exportée",
+        "description": "Contenu : {counts}.\n\nFichier : `{path}`\n\nLa sauvegarde complète est aussi dans le champ ci-dessous : sélectionnez tout son texte et copiez-le pour la garder ailleurs. Validez pour fermer.",
+        "data": {
+          "backup": "Sauvegarde (JSON)"
+        }
+      },
+      "backup_import": {
+        "title": "Importer une sauvegarde",
+        "description": "Choisissez un fichier de sauvegarde du dossier `{folder}`, ou collez le contenu d'une sauvegarde ci-dessous (le texte collé est prioritaire).\n\n{error}",
+        "data": {
+          "file": "Fichier de sauvegarde",
+          "text": "Ou collez la sauvegarde (JSON)",
+          "mode": "Mode de restauration",
+          "settings": "Restaurer aussi les réglages de la passerelle"
+        }
+      },
+      "backup_confirm": {
+        "title": "Confirmer la restauration",
+        "description": "Sauvegarde de **{source}**.\n\n- Ajoutés : {added}\n- Mis à jour : {updated}\n- Ignorés (déjà présents, ou ID utilisé par un autre appareil) : {skipped}\n- **Supprimés** : {removed}\n\nLes entités sont mises à jour sans redémarrer la passerelle.",
+        "data": {
+          "confirm": "Appliquer ces changements"
+        }
       }
     },
     "error": {
@@ -219,12 +252,16 @@
       "missing_name": "Veuillez saisir un nom.",
       "debug_failed": "La passerelle n'a pas accepté la commande du mode debug.",
       "invalid_command": "Commande invalide : format attendu 10;protocole;id;switch;commande;",
-      "esphome_action_unknown": "Action inconnue : vérifiez son nom (domaine.action) et que l'appareil ESPHome est en ligne."
+      "esphome_action_unknown": "Action inconnue : vérifiez son nom (domaine.action) et que l'appareil ESPHome est en ligne.",
+      "backup_missing": "Choisissez un fichier ou collez une sauvegarde.",
+      "backup_invalid": "Ce n'est pas une sauvegarde RF433Link valide."
     },
     "abort": {
       "already_configured": "Cet appareil est déjà configuré.",
       "no_configured_devices": "Aucun appareil configuré.",
-      "not_loaded": "La passerelle n'est pas chargée."
+      "not_loaded": "La passerelle n'est pas chargée.",
+      "backup_done": "Sauvegarde terminée.",
+      "backup_cancelled": "Restauration annulée, rien n'a changé."
     }
   },
   "entity": {

@@ -11,7 +11,14 @@ import serialx
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import CONF_PORT, EVENT_HOMEASSISTANT_STOP, Platform
-from homeassistant.core import Event, HomeAssistant, ServiceCall, callback
+from homeassistant.core import (
+    Event,
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+    callback,
+)
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -20,8 +27,12 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.util import dt as dt_util
+from homeassistant.util import slugify
 
+from .backup import build_backup, dumps, write_backup_file
 from .const import (
+    BACKUP_DIR,
     BUTTON_UNIQUE_ID_PREFIX,
     CONF_ALERT_AFTER,
     CONF_REPEATS,
@@ -62,6 +73,7 @@ PLATFORMS: list[Platform] = [
 ]
 
 SERVICE_SIMULATE_PACKET = "simulate_packet"
+SERVICE_BACKUP = "backup"
 ATTR_PACKET = "packet"
 ATTR_CONFIG_ENTRY_ID = "config_entry_id"
 
@@ -117,6 +129,35 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         SERVICE_SIMULATE_PACKET,
         async_simulate_packet,
         schema=SIMULATE_PACKET_SCHEMA,
+    )
+
+    async def async_backup(call: ServiceCall) -> ServiceResponse:
+        """Write a configuration backup of every gateway."""
+        now = dt_util.now()
+        files = []
+        for entry in hass.config_entries.async_entries(DOMAIN):
+            document = build_backup(
+                entry.options,
+                entry.title,
+                entry.data.get(CONF_PORT, ""),
+                now.isoformat(timespec="seconds"),
+            )
+            name = f"rf433link_{slugify(entry.title)}_{now:%Y%m%d-%H%M%S}.json"
+            files.append(
+                await hass.async_add_executor_job(
+                    write_backup_file,
+                    hass.config.path(BACKUP_DIR),
+                    name,
+                    dumps(document),
+                )
+            )
+        return {"files": files}
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_BACKUP,
+        async_backup,
+        supports_response=SupportsResponse.OPTIONAL,
     )
     return True
 

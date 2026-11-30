@@ -1,6 +1,8 @@
 """Constants for the RFLink UI integration."""
 
 DOMAIN = "rflink_ui"
+# Folder (in the HA configuration directory) of the configuration backups.
+BACKUP_DIR = "rf433link"
 # Displayed name (the technical domain stays rflink_ui).
 DEFAULT_TITLE = "RF433Link"
 

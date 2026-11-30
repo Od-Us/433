@@ -1,5 +1,6 @@
 Activez
 Actualiser
+Ajouter
 Aucune
 Brut
 Commande
@@ -14,6 +15,7 @@ Largeur
 Nouvel
 Pas
 Passerelle
+Remplacer
 Retour
 Réessayez
 Réémettre
@@ -23,9 +25,13 @@ Tester
 Validez
 activez
 actualiser
+actuels
 agir
+ajouter
 appareil
+appareils
 arrêt
+aucun
 aucune
 automatiquement
 autre
@@ -40,6 +46,7 @@ cette
 chaude
 cocher
 codage
+coller
 commande
 confiance
 configuré
@@ -53,6 +60,7 @@ de
 depuis
 dern
 des
+dessous
 distance
 données
 décodage
@@ -72,6 +80,7 @@ faible
 favori
 forte
 froide
+garder
 générique
 hass
 hypothèse
@@ -80,6 +89,7 @@ imposé
 impulsion
 impulsions
 inversée
+jour
 la
 largeur
 les
@@ -87,8 +97,10 @@ ligne
 lignes
 liste
 lumière
+manquants
 marche
 meilleur
+mettre
 moniteur
 météo
 niveau
@@ -112,6 +124,7 @@ rapport
 recevoir
 reconnus
 reconstruite
+remplacer
 retour
 reçu
 reçue
@@ -125,6 +138,7 @@ réémettre
 saisissez
 sait
 sans
+sauvegarde
 signaux
 sondes
 stop
@@ -150,5 +164,6 @@ vérification
 vérifier
 vérifiée
 Émettre
+écrit
 émettre
 être

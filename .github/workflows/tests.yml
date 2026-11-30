@@ -22,7 +22,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           # pytest-homeassistant-custom-component pins a matching homeassistant
-          pip install pytest-homeassistant-custom-component serialx rf-protocols
+          pip install pytest-homeassistant-custom-component serialx rf-protocols pyserial pyserial-asyncio-fast
           pip freeze | grep -iE "^(homeassistant|pytest-homeassistant|pytest)==" | tee versions.txt
 
       - name: Run Home Assistant tests

@@ -38,3 +38,7 @@ simulate_packet:
       selector:
         config_entry:
           integration: rflink_ui
+
+backup:
+  name: Backup the configuration
+  description: Write a JSON backup of the devices and settings of every RF433Link gateway in the rf433link folder of the configuration directory.
