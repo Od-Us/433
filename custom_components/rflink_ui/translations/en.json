@@ -43,6 +43,7 @@
         "menu_options": {
           "add_learned": "Add recently detected device (Learning mode)",
           "add_manual": "Add device manually",
+          "remote": "Learn the buttons of a remote",
           "edit": "Edit a device (name, additional IDs, settings)",
           "modify": "Change the primary ID of a device",
           "remove": "Remove device",
@@ -56,15 +57,18 @@
         "description": "Press a button on your remote. If nothing appears, select 'Refresh' and submit.\n\nNote: The interface does not auto-update, you must click 'Refresh'.",
         "data": {
           "device_id": "Select device (or action)",
-          "name": "Device Name (e.g. Living Room Temp)"
+          "name": "Device Name (e.g. Living Room Temp) (or button)",
+          "attach": "Or add it as a button of an existing device"
         }
       },
       "add_manual": {
         "title": "Add Manually",
         "data": {
           "device_type": "Device Type",
-          "device_id": "RFLink ID (e.g. Unitec_1a4a_4)",
-          "name": "Device Name"
+          "device_id": "RFLink id (e.g. Unitec_1a4a_4) or 10;...; command",
+          "name": "Device (or button) name",
+          "attach": "Or add it as a button of an existing device",
+          "command": "Command of the button (when added to an existing device)"
         }
       },
       "modify": {
@@ -259,6 +263,29 @@
         "data": {
           "action": "Next"
         }
+      },
+      "remote": {
+        "title": "Learn a remote",
+        "description": "Choose the device that receives the buttons: a new virtual remote, or an existing device or remote. The buttons can use different protocols (mixed remote): commands decoded by RFLink are re-emitted by the gateway, the others by the ESPHome transmitter.",
+        "data": {
+          "device": "Device",
+          "device_name": "Name of the new device"
+        }
+      },
+      "remote_listen": {
+        "title": "Press a button",
+        "description": "Device: **{device}**\nButtons already learned: {buttons}\n\n1. Press **one** button of the real remote, near the RFLink gateway.\n2. Then choose *I pressed the button* and submit.\n\nRaw pulses: {pulses}.",
+        "data": {
+          "action": "Next"
+        }
+      },
+      "remote_button": {
+        "title": "Button received",
+        "description": "Signal: **{signal}** (received {repeats} time(s))\nRe-emitted by: {via}\n\n{warning}\n\n{result}",
+        "data": {
+          "name": "Button name",
+          "action": "Next"
+        }
       }
     },
     "error": {
@@ -274,7 +301,10 @@
       "esphome_action_unknown": "Unknown action: check its name (domain.action) and that the ESPHome device is online.",
       "backup_missing": "Choose a file or paste a backup.",
       "backup_invalid": "This is not a valid RF433Link backup.",
-      "compare_too_few": "Select at least two different codes."
+      "compare_too_few": "Select at least two different codes.",
+      "nothing_received": "No usable signal received since the window opened: press the button again (near the gateway), then submit.",
+      "esp_needed": "This signal is not decoded by RFLink: configure the ESPHome transmitter (gateway settings) to re-emit it.",
+      "not_a_command": "This signal is a measurement, not a command: it cannot be a button."
     },
     "abort": {
       "already_configured": "This device is already configured.",

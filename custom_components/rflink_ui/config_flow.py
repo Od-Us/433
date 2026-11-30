@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import glob
 import os
 import uuid
@@ -304,6 +305,12 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
         self._monitor_debug = False
         self._selected: dict[str, Any] | None = None
         self._command_prefill: str | None = None
+        # Remote learning: target device, history mark, captured signal.
+        self._remote_target = "new"
+        self._remote_device_name = ""
+        self._remote_mark = 0
+        self._remote_capture: dict[str, Any] | None = None
+        self._remote_added: list[str] = []
         self._decode_bits: int | None = None
         self._decoded_id: str | None = None
         self._backup: dict[str, Any] = {}
@@ -418,6 +425,7 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             menu_options=[
                 "add_learned",
                 "add_manual",
+                "remote",
                 "edit",
                 "modify",
                 "remove",
@@ -1271,17 +1279,9 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                         "transport": TRANSPORT_ESPHOME,
                         "code": self._esp_code,
                     }
-                    target = values["device"]
-                    if target == "new":
-                        config["device_id"] = f"remote_{button_id}"
-                        config["device_name"] = values["device_name"]
-                    elif target.startswith("remote|"):
-                        _, device_id, remote_name = target.split("|", 2)
-                        config["device_id"] = device_id
-                        config["device_name"] = remote_name
-                    else:
-                        config["device_id"] = target.split("|", 1)[1]
-                    self.options[OPT_BUTTONS][button_id] = config
+                    self._attach_button(
+                        button_id, config, values["device"], values["device_name"]
+                    )
                     return self._save()
 
         count = self._esp_code.count(",") + 1 if self._esp_code else 0
@@ -1315,6 +1315,49 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             errors=errors,
         )
 
+    def _attach_button(
+        self, button_id: str, config: dict[str, Any], target: str, device_name: str
+    ) -> str:
+        """Store a button on its device; return the target for the next ones.
+
+        ``target``: ``new`` (virtual remote named ``device_name``),
+        ``remote|<device id>|<name>`` (existing virtual remote) or
+        ``dev|<device id>`` (configured device, any protocol).
+        """
+        if target == "new":
+            device_id = f"remote_{button_id}"
+            config["device_id"] = device_id
+            config["device_name"] = device_name
+            target = f"remote|{device_id}|{device_name}"
+        elif target.startswith("remote|"):
+            _, device_id, remote_name = target.split("|", 2)
+            config["device_id"] = device_id
+            config["device_name"] = remote_name
+        else:
+            config["device_id"] = target.split("|", 1)[1]
+        self.options[OPT_BUTTONS][button_id] = config
+        return target
+
+    def _attach_choices(self) -> dict[str, str]:
+        """Create a device, or add a button to an existing one."""
+        choices = {"none": self._txt("No: create a device", "Non : créer un appareil")}
+        for target, label in self._command_devices().items():
+            if target != "new":
+                choices[target] = self._txt(f"Button of {label}", f"Bouton de {label}")
+        return choices
+
+    def _device_buttons(self, target: str) -> list[dict[str, Any]]:
+        """Buttons already attached to the device of a target."""
+        if target == "new" or "|" not in target:
+            return []
+        device_id = target.split("|")[1]
+        return [
+            cfg
+            for button_id, cfg in self.options[OPT_BUTTONS].items()
+            if isinstance(cfg, dict)
+            and (cfg.get("device_id") or f"remote_{button_id}") == device_id
+        ]
+
     def _command_devices(self) -> dict[str, str]:
         """Devices a command button can be attached to."""
         choices = {"new": self._txt("New device", "Nouvel appareil")}
@@ -1332,6 +1375,293 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                     f"{cfg['device_name']} (télécommande virtuelle)",
                 )
         return choices
+
+    # ------------------------------------------------- remote learning mode
+
+    async def async_step_remote(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Choose the device that receives the learned buttons."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            target = user_input.get("device", "new")
+            device_name = (user_input.get("device_name") or "").strip()
+            if target == "new" and not device_name:
+                errors["device_name"] = "missing_name"
+            else:
+                self._remote_target = target
+                self._remote_device_name = device_name
+                self._remote_added = []
+                return await self.async_step_remote_listen()
+
+        return self.async_show_form(
+            step_id="remote",
+            data_schema=vol.Schema(
+                {
+                    vol.Required("device", default="new"): vol.In(
+                        self._command_devices()
+                    ),
+                    vol.Optional("device_name"): str,
+                }
+            ),
+            errors=errors,
+        )
+
+    def _history_mark(self) -> int:
+        hub = self._hub()
+        if hub is None or not hub.history:
+            return 0
+        return int(hub.history[-1].get("seq") or 0)
+
+    def _remote_candidate(self) -> dict[str, Any] | str:
+        """Signal received since the mark, or an error key.
+
+        A command decoded by RFLink is preferred (re-emitted by the gateway);
+        otherwise raw pulses are decoded and re-emitted by ESPHome.
+        """
+        hub = self._hub()
+        entries = [
+            e
+            for e in (list(hub.history) if hub else [])
+            if int(e.get("seq") or 0) > self._remote_mark and e.get("dir") != "out"
+        ]
+        commands: dict[str, int] = {}
+        labels: dict[str, tuple[str, str]] = {}
+        for entry in entries:
+            fields = entry.get("fields") or {}
+            if entry.get("kind") != "device":
+                continue
+            if command := command_from_packet(entry.get("protocol"), fields):
+                commands[command] = commands.get(command, 0) + 1
+                labels[command] = (entry.get("device_id") or "", fields.get("CMD", ""))
+        if commands:
+            command = max(commands, key=lambda c: commands[c])
+            device_id, cmd = labels[command]
+            return {
+                "transport": "rflink",
+                "command": command,
+                "label": f"{device_id} {cmd}".strip(),
+                "name": cmd.capitalize() if cmd else device_id,
+                "repeats": commands[command],
+            }
+        best = None
+        for entry in entries:
+            pulses = pulse_values(entry.get("fields") or {})
+            if not pulses:
+                continue
+            for result in decode(pulses)[:1]:
+                if best is None or result.confidence > best.confidence:
+                    best = result
+        if best is None or best.confidence < 0.5:
+            return "nothing_received"
+        if not self._esphome_action():
+            return "esp_needed"
+        name = (
+            self._txt(best.details.get("name_en", ""), best.details.get("name_fr", ""))
+            or best.details.get("rflink_id")
+            or f"0x{best.hex}"
+        )
+        ident = best.details.get("id20") or best.details.get("ev1527_id") or ""
+        return {
+            "transport": TRANSPORT_ESPHOME,
+            "code": esphome_code(encode_result(best)),
+            "label": f"{len(best.bits)} bits 0x{best.hex}"
+            + (f" (ID {ident})" if ident else ""),
+            "name": name,
+            "repeats": best.repeats,
+        }
+
+    async def async_step_remote_listen(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Press a button of the real remote, then submit."""
+        errors: dict[str, str] = {}
+        hub = self._hub()
+        if user_input is not None:
+            if user_input.get("action") == "finish":
+                return await self._async_remote_finish()
+            found = self._remote_candidate()
+            if isinstance(found, str):
+                errors["base"] = found
+            else:
+                self._remote_capture = found
+                return await self.async_step_remote_button()
+        else:
+            self._remote_mark = self._history_mark()
+            # Signals RFLink does not decode are only seen with raw pulses:
+            # enable them for the learning session (switched off at the end,
+            # and automatically after a while anyway).
+            if hub is not None and self._esphome_action() and hub.debug_mode is None:
+                try:
+                    await hub.async_set_debug_mode("unknown")
+                except RFLinkCommandError:
+                    pass
+                else:
+                    self._monitor_debug = True
+
+        existing = [
+            cfg.get("name", "?") for cfg in self._device_buttons(self._remote_target)
+        ]
+        device = (
+            self._remote_device_name
+            if self._remote_target == "new"
+            else self._command_devices().get(self._remote_target, "")
+        )
+        return self.async_show_form(
+            step_id="remote_listen",
+            data_schema=vol.Schema(
+                {
+                    vol.Required("action", default="listen"): vol.In(
+                        {
+                            "listen": self._txt(
+                                "I pressed the button: look for it",
+                                "J'ai appuyé sur le bouton : le chercher",
+                            ),
+                            "finish": self._txt("Finish", "Terminer"),
+                        }
+                    ),
+                }
+            ),
+            description_placeholders={
+                "device": device or "-",
+                "buttons": ", ".join(existing) or "-",
+                "pulses": (
+                    self._txt(
+                        "on (signals RFLink does not decode are captured too)",
+                        "activées (les signaux non décodés par RFLink sont aussi "
+                        "captés)",
+                    )
+                    if hub is not None and hub.debug_mode
+                    else self._txt(
+                        "off (only signals decoded by RFLink; configure the ESPHome "
+                        "transmitter to learn the others)",
+                        "désactivées (seulement les signaux décodés par RFLink ; "
+                        "configurez l'émetteur ESPHome pour apprendre les autres)",
+                    )
+                ),
+            },
+            errors=errors,
+        )
+
+    async def async_step_remote_button(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Name the captured button, test it, store it."""
+        capture = self._remote_capture or {}
+        errors: dict[str, str] = {}
+        result_text = ""
+        name = capture.get("name", "")
+        if user_input is not None:
+            name = (user_input.get("name") or "").strip()
+            action = user_input.get("action", "save_next")
+            if action == "retry":
+                return await self.async_step_remote_listen()
+            if action == "test":
+                result_text = await self._async_remote_test(capture)
+            elif not name:
+                errors["name"] = "missing_name"
+            else:
+                button_id = uuid.uuid4().hex[:10]
+                config: dict[str, Any] = {"name": name}
+                if capture["transport"] == TRANSPORT_ESPHOME:
+                    config |= {"transport": TRANSPORT_ESPHOME, "code": capture["code"]}
+                else:
+                    config["command"] = capture["command"]
+                self._remote_target = self._attach_button(
+                    button_id, config, self._remote_target, self._remote_device_name
+                )
+                self._remote_added.append(name)
+                # Saved now: closing the window keeps the buttons learned so far.
+                self.hass.config_entries.async_update_entry(
+                    self.config_entry, options=copy.deepcopy(self.options)
+                )
+                if action == "save_finish":
+                    return await self._async_remote_finish()
+                return await self.async_step_remote_listen()
+
+        same = [
+            cfg.get("name", "?")
+            for cfg in self._device_buttons(self._remote_target)
+            if cfg.get("command") == capture.get("command")
+            and cfg.get("code") == capture.get("code")
+        ]
+        via = (
+            self._txt("ESPHome transmitter", "émetteur ESPHome")
+            if capture.get("transport") == TRANSPORT_ESPHOME
+            else self._txt(
+                f"RFLink, command `{capture.get('command')}`",
+                f"RFLink, commande `{capture.get('command')}`",
+            )
+        )
+        warning = (
+            self._txt(
+                f"⚠️ This device already has this signal: {', '.join(same)}.",
+                f"⚠️ Cet appareil a déjà ce signal : {', '.join(same)}.",
+            )
+            if same
+            else ""
+        )
+        return self.async_show_form(
+            step_id="remote_button",
+            data_schema=vol.Schema(
+                {
+                    vol.Required("name", description={"suggested_value": name}): str,
+                    vol.Required("action", default="save_next"): vol.In(
+                        {
+                            "save_next": self._txt(
+                                "Save and learn the next button",
+                                "Enregistrer et apprendre le bouton suivant",
+                            ),
+                            "save_finish": self._txt(
+                                "Save and finish", "Enregistrer et terminer"
+                            ),
+                            "test": self._txt(
+                                "Test (send now, without saving)",
+                                "Tester (émettre maintenant, sans enregistrer)",
+                            ),
+                            "retry": self._txt(
+                                "Not this one: listen again",
+                                "Pas celui-ci : écouter à nouveau",
+                            ),
+                        }
+                    ),
+                }
+            ),
+            description_placeholders={
+                "signal": capture.get("label", "?"),
+                "via": via,
+                "repeats": str(capture.get("repeats", 1)),
+                "warning": warning,
+                "result": result_text,
+            },
+            errors=errors,
+        )
+
+    async def _async_remote_test(self, capture: dict[str, Any]) -> str:
+        try:
+            if capture.get("transport") == TRANSPORT_ESPHOME:
+                await async_send_esphome(
+                    self.hass, self.options[OPT_SETTINGS], capture["code"]
+                )
+            else:
+                hub = self._hub()
+                if hub is None:
+                    raise HomeAssistantError("RFLink not connected")
+                await hub.async_send_command(capture["command"])
+        except (HomeAssistantError, RFLinkCommandError) as err:
+            return f"❌ {err}"
+        return self._txt(
+            "✅ Sent. Did the device react?", "✅ Envoyé. L'appareil a-t-il réagi ?"
+        )
+
+    async def _async_remote_finish(self) -> config_entries.ConfigFlowResult:
+        hub = self._hub()
+        if self._monitor_debug and hub is not None and hub.debug_mode is not None:
+            try:
+                await hub.async_disable_debug()
+            except RFLinkCommandError:
+                pass
+        return self._save()
 
     async def async_step_monitor_command(
         self, user_input: dict[str, Any] | None = None
@@ -1354,16 +1684,7 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             if not errors:
                 button_id = uuid.uuid4().hex[:10]
                 config: dict[str, Any] = {"name": name, "command": command}
-                if target == "new":
-                    config["device_id"] = f"remote_{button_id}"
-                    config["device_name"] = device_name
-                elif target.startswith("remote|"):
-                    _, device_id, remote_name = target.split("|", 2)
-                    config["device_id"] = device_id
-                    config["device_name"] = remote_name
-                else:
-                    config["device_id"] = target.split("|", 1)[1]
-                self.options[OPT_BUTTONS][button_id] = config
+                self._attach_button(button_id, config, target, device_name)
                 return self._save()
 
         prefill = self._command_prefill or ""
@@ -1699,13 +2020,32 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                 self._temp_device_id = selection
                 self._temp_name = name
                 info = recent[selection]
-                if devices_for_learned(
+                attach = user_input.get("attach", "none")
+                if attach != "none":
+                    # A button sending this command, on an existing device
+                    # (any protocol: mixed virtual remote).
+                    command = command_from_packet(
+                        info.get("protocol"), info.get("data") or {}
+                    )
+                    if not command:
+                        errors["attach"] = "not_a_command"
+                    elif not name:
+                        errors["name"] = "missing_name"
+                    else:
+                        self._attach_button(
+                            uuid.uuid4().hex[:10],
+                            {"name": name, "command": command},
+                            attach,
+                            "",
+                        )
+                        return self._save()
+                elif devices_for_learned(
                     self.options, selection, info.get("type"), info.get("protocol")
                 ):
                     # Same protocol as a configured device: may be a new id of
                     # it (battery change, replaced remote...).
                     return await self.async_step_learned_target()
-                if not name:
+                elif not name:
                     errors["name"] = "missing_name"
                 else:
                     return await self._async_add_learned_new()
@@ -1728,6 +2068,9 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                 {
                     vol.Required("device_id", default="refresh"): vol.In(devices),
                     vol.Optional("name"): str,
+                    vol.Optional("attach", default="none"): vol.In(
+                        self._attach_choices()
+                    ),
                 }
             ),
             errors=errors,
@@ -1876,7 +2219,29 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
         if user_input is not None:
             dev_id = user_input["device_id"].strip()
             key = TYPE_LABELS[user_input["device_type"]]
-            if self._configured(dev_id):
+            attach = user_input.get("attach", "none")
+            if attach != "none":
+                # Button on an existing device: "Protocol_ID_Switch" + command,
+                # or a complete "10;...;" gateway command.
+                command = user_input.get("command") or "ON"
+                if dev_id.startswith("10;"):
+                    frame = dev_id if dev_id.endswith(";") else dev_id + ";"
+                elif _valid_id(OPT_SWITCHES, dev_id):
+                    protocol, ident, switch = dev_id.split("_")
+                    frame = f"10;{protocol};{ident};{switch};{command};"
+                else:
+                    frame = ""
+                if not valid_command(frame):
+                    errors["device_id"] = "invalid_command"
+                else:
+                    self._attach_button(
+                        uuid.uuid4().hex[:10],
+                        {"name": user_input["name"].strip(), "command": frame},
+                        attach,
+                        "",
+                    )
+                    return self._save()
+            elif self._configured(dev_id):
                 errors["device_id"] = "already_configured"
             elif not _valid_id(key, dev_id):
                 errors["device_id"] = "invalid_device_id"
@@ -1894,6 +2259,12 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                     ),
                     vol.Required("device_id"): str,
                     vol.Required("name"): str,
+                    vol.Optional("attach", default="none"): vol.In(
+                        self._attach_choices()
+                    ),
+                    vol.Optional("command", default="ON"): vol.In(
+                        ["ON", "OFF", "ALLON", "ALLOFF", "UP", "DOWN", "STOP", "PAIR"]
+                    ),
                 }
             ),
             errors=errors,

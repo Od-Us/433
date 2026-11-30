@@ -43,6 +43,7 @@
         "menu_options": {
           "add_learned": "Ajouter un appareil détecté",
           "add_manual": "Ajouter un appareil manuellement",
+          "remote": "Apprendre les boutons d'une télécommande",
           "edit": "Modifier un appareil (nom, ID supplémentaires, réglages)",
           "modify": "Changer l'ID principal d'un appareil",
           "remove": "Supprimer un appareil",
@@ -56,15 +57,18 @@
         "description": "Appuyez sur votre télécommande. Si rien n'apparaît, sélectionnez 'Actualiser' et validez.\n\nAttention: L'interface ne se met pas à jour toute seule, vous devez cliquer sur 'Actualiser'.",
         "data": {
           "device_id": "Sélectionnez l'appareil (ou une action)",
-          "name": "Nom de l'appareil (ex: Température Extérieure)"
+          "name": "Nom de l'appareil (ou du bouton)",
+          "attach": "Ou l'ajouter comme bouton d'un appareil existant"
         }
       },
       "add_manual": {
         "title": "Ajouter manuellement",
         "data": {
           "device_type": "Type d'appareil",
-          "device_id": "Identifiant RFLink (ex: Unitec_1a4a_4)",
-          "name": "Nom de l'appareil"
+          "device_id": "Identifiant RFLink (ex: Unitec_1a4a_4) ou commande 10;...;",
+          "name": "Nom de l'appareil (ou du bouton)",
+          "attach": "Ou l'ajouter comme bouton d'un appareil existant",
+          "command": "Commande du bouton (si ajouté à un appareil existant)"
         }
       },
       "modify": {
@@ -259,6 +263,29 @@
         "data": {
           "action": "Ensuite"
         }
+      },
+      "remote": {
+        "title": "Apprendre une télécommande",
+        "description": "Choisissez l'appareil qui recevra les boutons : une nouvelle télécommande virtuelle, ou un appareil ou une télécommande existants. Les boutons peuvent utiliser des protocoles différents (télécommande mixte) : les commandes décodées par RFLink sont réémises par la passerelle, les autres par l'émetteur ESPHome.",
+        "data": {
+          "device": "Appareil",
+          "device_name": "Nom du nouvel appareil"
+        }
+      },
+      "remote_listen": {
+        "title": "Appuyez sur un bouton",
+        "description": "Appareil : **{device}**\nBoutons déjà appris : {buttons}\n\n1. Appuyez sur **un** bouton de la vraie télécommande, près de la passerelle RFLink.\n2. Choisissez ensuite *J'ai appuyé sur le bouton* et validez.\n\nImpulsions brutes : {pulses}.",
+        "data": {
+          "action": "Ensuite"
+        }
+      },
+      "remote_button": {
+        "title": "Bouton reçu",
+        "description": "Signal : **{signal}** (reçu {repeats} fois)\nRéémis par : {via}\n\n{warning}\n\n{result}",
+        "data": {
+          "name": "Nom du bouton",
+          "action": "Ensuite"
+        }
       }
     },
     "error": {
@@ -274,7 +301,10 @@
       "esphome_action_unknown": "Action inconnue : vérifiez son nom (domaine.action) et que l'appareil ESPHome est en ligne.",
       "backup_missing": "Choisissez un fichier ou collez une sauvegarde.",
       "backup_invalid": "Ce n'est pas une sauvegarde RF433Link valide.",
-      "compare_too_few": "Sélectionnez au moins deux codes différents."
+      "compare_too_few": "Sélectionnez au moins deux codes différents.",
+      "nothing_received": "Aucun signal exploitable reçu depuis l'ouverture de la fenêtre : appuyez à nouveau sur le bouton (près de la passerelle), puis validez.",
+      "esp_needed": "Ce signal n'est pas décodé par RFLink : configurez l'émetteur ESPHome (réglages de la passerelle) pour pouvoir le réémettre.",
+      "not_a_command": "Ce signal est une mesure, pas une commande : il ne peut pas devenir un bouton."
     },
     "abort": {
       "already_configured": "Cet appareil est déjà configuré.",
