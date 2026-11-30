@@ -108,11 +108,13 @@
       },
       "settings": {
         "title": "Gateway settings",
-        "description": "**Signal repetitions**: each RF command is sent this many times (the gateway acknowledges each one). Increase it if some receivers miss commands.\n\n**Disconnection alert**: a repair issue is raised when the gateway stays disconnected this many minutes (0: never).\n\n**ESPHome transmitter** (optional): Home Assistant action of an ESPHome node whose action calls `remote_transmitter.transmit_raw` with a `code` text parameter (`330,-1080,...`: marks > 0, spaces < 0, µs). Used to re-emit signals the RFLink firmware cannot send. ESPHome actions found: {candidates}",
+        "description": "**Signal repetitions**: each RF command is sent this many times (the gateway acknowledges each one). Increase it if some receivers miss commands.\n\n**Disconnection alert**: a repair issue is raised when the gateway stays disconnected this many minutes (0: never).\n\n**ESPHome transmitter** (optional): Home Assistant action of an ESPHome node whose action calls `remote_transmitter.transmit_raw` with a `code` text parameter (`330,-1080,...`: marks > 0, spaces < 0, µs). Used to re-emit signals the RFLink firmware cannot send. ESPHome actions found: {candidates}\n\n**ESPHome repetitions**: the frames are repeated like a real remote (it usually sends a frame 4 to 10 times, separated by ~5-10 ms); if your ESPHome action already repeats, set 1.",
         "data": {
           "repeats": "Signal repetitions",
           "esphome_action": "ESPHome transmit action (e.g. esphome.rf433_esp8266_send_raw)",
-          "alert_after": "Disconnection alert after (minutes, 0 = never)"
+          "alert_after": "Disconnection alert after (minutes, 0 = never)",
+          "esp_repeats": "ESPHome: frame repetitions per press",
+          "esp_gap": "ESPHome: pause between repetitions (µs)"
         }
       },
       "select_sensor_type": {

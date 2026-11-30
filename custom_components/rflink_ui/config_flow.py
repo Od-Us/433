@@ -46,9 +46,13 @@ from .button import async_send_esphome
 from .const import (
     BACKUP_DIR,
     CONF_ALERT_AFTER,
+    CONF_ESP_GAP,
+    CONF_ESP_REPEATS,
     CONF_ESPHOME_ACTION,
     CONF_REPEATS,
     DEFAULT_ALERT_AFTER,
+    DEFAULT_ESP_GAP,
+    DEFAULT_ESP_REPEATS,
     DEFAULT_REPEATS,
     DEFAULT_TITLE,
     DEVICE_OPTION_KEYS,
@@ -1244,7 +1248,7 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             if user_input.get("test"):
                 try:
                     await async_send_esphome(
-                        self.hass, self._esphome_action(), self._esp_code
+                        self.hass, self.options[OPT_SETTINGS], self._esp_code
                     )
                 except HomeAssistantError as err:
                     result_text = f"❌ {err}"
@@ -1601,6 +1605,12 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                 }
                 if action:
                     settings[CONF_ESPHOME_ACTION] = action
+                settings[CONF_ESP_REPEATS] = int(
+                    user_input.get(CONF_ESP_REPEATS, DEFAULT_ESP_REPEATS)
+                )
+                settings[CONF_ESP_GAP] = int(
+                    user_input.get(CONF_ESP_GAP, DEFAULT_ESP_GAP)
+                )
                 self.options[OPT_SETTINGS] = settings
                 return self._save()
 
@@ -1632,6 +1642,30 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                             options=candidates,
                             custom_value=True,
                             mode=SelectSelectorMode.DROPDOWN,
+                        )
+                    ),
+                    vol.Required(
+                        CONF_ESP_REPEATS,
+                        default=self.options[OPT_SETTINGS].get(
+                            CONF_ESP_REPEATS, DEFAULT_ESP_REPEATS
+                        ),
+                    ): NumberSelector(
+                        NumberSelectorConfig(
+                            min=1, max=20, step=1, mode=NumberSelectorMode.BOX
+                        )
+                    ),
+                    vol.Required(
+                        CONF_ESP_GAP,
+                        default=self.options[OPT_SETTINGS].get(
+                            CONF_ESP_GAP, DEFAULT_ESP_GAP
+                        ),
+                    ): NumberSelector(
+                        NumberSelectorConfig(
+                            min=1000,
+                            max=100000,
+                            step=10,
+                            unit_of_measurement="µs",
+                            mode=NumberSelectorMode.BOX,
                         )
                     ),
                 }

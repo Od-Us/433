@@ -108,11 +108,13 @@
       },
       "settings": {
         "title": "Réglages de la passerelle",
-        "description": "**Répétitions du signal** : chaque commande RF est envoyée ce nombre de fois (la passerelle accuse réception de chacune). Augmentez la valeur si certains récepteurs ratent des commandes.\n\n**Alerte de déconnexion** : une réparation est signalée quand la passerelle reste déconnectée ce nombre de minutes (0 : jamais).\n\n**Émetteur ESPHome** (facultatif) : action Home Assistant d'un appareil ESPHome qui appelle `remote_transmitter.transmit_raw` avec un paramètre texte `code` (`330,-1080,...` : impulsions > 0, silences < 0, en µs). Sert à réémettre les signaux que le firmware RFLink ne sait pas envoyer. Actions ESPHome trouvées : {candidates}",
+        "description": "**Répétitions du signal** : chaque commande RF est envoyée ce nombre de fois (la passerelle accuse réception de chacune). Augmentez la valeur si certains récepteurs ratent des commandes.\n\n**Alerte de déconnexion** : une réparation est signalée quand la passerelle reste déconnectée ce nombre de minutes (0 : jamais).\n\n**Émetteur ESPHome** (facultatif) : action Home Assistant d'un appareil ESPHome qui appelle `remote_transmitter.transmit_raw` avec un paramètre texte `code` (`330,-1080,...` : impulsions > 0, silences < 0, en µs). Sert à réémettre les signaux que le firmware RFLink ne sait pas envoyer. Actions ESPHome trouvées : {candidates}\n\n**Répétitions ESPHome** : les trames sont répétées comme le fait une vraie télécommande (souvent 4 à 10 fois, séparées de ~5 à 10 ms) ; si votre action ESPHome répète déjà, mettez 1.",
         "data": {
           "repeats": "Répétitions du signal",
           "esphome_action": "Action d'émission ESPHome (ex. esphome.rf433_esp8266_send_raw)",
-          "alert_after": "Alerte de déconnexion après (minutes, 0 = jamais)"
+          "alert_after": "Alerte de déconnexion après (minutes, 0 = jamais)",
+          "esp_repeats": "ESPHome : répétitions de la trame par appui",
+          "esp_gap": "ESPHome : pause entre répétitions (µs)"
         }
       },
       "select_sensor_type": {

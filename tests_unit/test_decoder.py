@@ -348,3 +348,14 @@ def test_ppm_with_start_pulse():
         pulses += [500, 9000]
     best = next(r for r in dec.decode(pulses) if r.method == dec.METHOD_PPM)
     assert best.bits == bits
+
+
+def test_repeat_code():
+    assert dec.repeat_code("300,-900,900,-300", 1, 7000) == "300,-900,900"
+    assert (
+        dec.repeat_code("300,-900,900", 3, 7000)
+        == "300,-900,900,-7000,300,-900,900,-7000,300,-900,900"
+    )
+    assert dec.repeat_code("300, -900 ,900,-12000", 2, 5000) == (
+        "300,-900,900,-5000,300,-900,900"
+    )

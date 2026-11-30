@@ -36,6 +36,12 @@ ISSUE_DISCONNECTED = "gateway_disconnected"
 # Home Assistant action of an ESPHome node transmitting raw codes
 # (remote_transmitter.transmit_raw), e.g. esphome.rf433_esp8266_send_raw.
 CONF_ESPHOME_ACTION = "esphome_action"
+# Frame repetitions sent to the ESPHome transmitter, and the pause between
+# them: remotes repeat each frame several times, receivers often need it.
+CONF_ESP_REPEATS = "esp_repeats"
+CONF_ESP_GAP = "esp_gap"
+DEFAULT_ESP_REPEATS = 6
+DEFAULT_ESP_GAP = 7000  # µs
 ESPHOME_CODE_FIELD = "code"
 TRANSPORT_ESPHOME = "esphome"
 DEFAULT_REPEATS = 1

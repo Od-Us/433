@@ -541,6 +541,24 @@ def raw_capture_frame(pulses: list[int]) -> list[int]:
     return to_signed(complete[1] if len(complete) > 1 else complete[0])
 
 
+def repeat_code(code: str, repeats: int, gap: int) -> str:
+    """ESPHome raw code sent ``repeats`` times, separated by ``gap`` µs of silence.
+
+    A trailing silence of the frame is replaced by the gap.
+    """
+    values = [int(v) for v in code.replace(" ", "").split(",") if v]
+    while values and values[-1] < 0:
+        values.pop()
+    if not values or repeats <= 1:
+        return ",".join(str(v) for v in values)
+    out: list[int] = []
+    for index in range(repeats):
+        if index:
+            out.append(-abs(gap))
+        out += values
+    return ",".join(str(v) for v in out)
+
+
 def esphome_code(pulses: list[int]) -> str:
     """``330,-1080,...`` string for an ESPHome transmit_raw action."""
     return ",".join(str(v) for v in pulses)

@@ -36,7 +36,8 @@ async def test_decode_and_emit_with_esphome(hass, mock_serial_connection):
     )
     assert result["errors"] == {"esphome_action": "esphome_action_unknown"}
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"repeats": 1, "esphome_action": ACTION}
+        result["flow_id"],
+        {"repeats": 1, "esphome_action": ACTION, "esp_repeats": 3, "esp_gap": 6750},
     )
     assert result["type"] == "create_entry"
     await hass.async_block_till_done()
@@ -77,7 +78,10 @@ async def test_decode_and_emit_with_esphome(hass, mock_serial_connection):
     assert len(calls) == 1
     code = calls[0].data["code"]
     values = [int(v) for v in code.split(",")]
-    assert len(values) == 59
+    # 3 frames of 59 durations, separated by the configured pause
+    assert len(values) == 3 * 59 + 2
+    assert values[59] == -6750 and values[119] == -6750
+    assert values[:59] == values[60:119] == values[120:]
     # Starts with "0" bits: short mark (~320-450 us) then long space (~1070 us)
     assert 300 <= values[0] <= 460 and -1300 <= values[1] <= -1000
     assert all((v > 0) == (i % 2 == 0) for i, v in enumerate(values))
