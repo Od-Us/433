@@ -49,7 +49,9 @@ async def test_light_setup_and_control(hass, mock_serial_connection):
     assert state.state == STATE_ON
 
     # Simulate dispatcher update (SET_LEVEL)
-    dispatcher_send(hass, signal_update(entry.entry_id, "Unitec_1a4a_4"), {"CMD": "SET_LEVEL=10"})
+    dispatcher_send(
+        hass, signal_update(entry.entry_id, "Unitec_1a4a_4"), {"CMD": "SET_LEVEL=10"}
+    )
     await hass.async_block_till_done()
 
     state = hass.states.get("light.living_room_dimmer")
@@ -65,7 +67,9 @@ async def test_light_setup_and_control(hass, mock_serial_connection):
     assert state.attributes.get("brightness") == 255  # 15 * 17
 
     # Simulate dispatcher update (Turn OFF)
-    dispatcher_send(hass, signal_update(entry.entry_id, "Unitec_1a4a_4"), {"CMD": "OFF"})
+    dispatcher_send(
+        hass, signal_update(entry.entry_id, "Unitec_1a4a_4"), {"CMD": "OFF"}
+    )
     await hass.async_block_till_done()
 
     state = hass.states.get("light.living_room_dimmer")
@@ -219,4 +223,3 @@ async def test_light_restore_state_with_none_brightness(hass, mock_serial_connec
     state = hass.states.get("light.living_room_dimmer")
     assert state is not None
     assert state.state == STATE_OFF
-

@@ -30,6 +30,7 @@ from homeassistant.helpers.selector import (
 from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
+from .analysis import Analysis, analyse
 from .backup import (
     BackupError,
     build_backup,
@@ -306,6 +307,10 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
         self._backup_settings = True
         self._backup_error = ""
         self._decode_best: Any = None
+        # seq -> bits of the other captures decoded like the selected one.
+        self._compare_bits: dict[str, tuple[str, float]] = {}
+        self._compare_selection: list[str] = []
+        self._compare_refs: dict[str, float | None] = {}
         self._esp_code = ""
         self._esp_name = ""
         self._esp_source = ""
@@ -643,6 +648,9 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                 return await self.async_step_monitor()
             if user_input.get("action") == "add_device" and self._decoded_id:
                 return await self.async_step_decode_add()
+            if user_input.get("action") == "compare" and self._decode_best:
+                self._compare_selection = []
+                return await self.async_step_monitor_compare()
             if user_input.get("action") == "esp_decoded" and self._decode_best:
                 best = self._decode_best
                 self._esp_code = esphome_code(encode_result(best))
@@ -805,6 +813,11 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
     def _decode_actions(self) -> dict[str, str]:
         """Actions offered for a decoded code."""
         actions: dict[str, str] = {}
+        if self._decode_best:
+            actions["compare"] = self._txt(
+                "Compare with other captures (find the ID, command, checksum...)",
+                "Comparer avec d'autres captures (trouver ID, commande, contrôle...)",
+            )
         if self._decode_best and self._esphome_action():
             actions["esp_decoded"] = self._txt(
                 f"Emit the best result (0x{self._decode_best.hex}) with ESPHome",
@@ -823,6 +836,364 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             f"Créer la commande 10;EV1527;{device};{button};ON; (à vérifier)",
         )
         return actions
+
+    def _compare_candidates(self) -> dict[str, tuple[str, float]]:
+        """Pulse lines of the history decoding like the selected one."""
+        best = self._decode_best
+        hub = self._hub()
+        out: dict[str, tuple[str, float]] = {}
+        if best is None or hub is None:
+            return out
+        selected_seq = str((self._selected or {}).get("seq"))
+        for entry in list(hub.history)[-80:]:
+            seq = str(entry.get("seq"))
+            if seq == selected_seq:
+                out[seq] = (best.bits, float(entry.get("ts") or 0))
+                continue
+            pulses = pulse_values(entry.get("fields") or {})
+            if not pulses:
+                continue
+            results = decode(
+                pulses, expected_bits=len(best.bits), methods=(best.method,)
+            )
+            if results:
+                out[seq] = (results[0].bits, float(entry.get("ts") or 0))
+        return out
+
+    async def async_step_monitor_compare(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Choose the captures of the same device to compare."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if user_input.get("action") == "back":
+                return await self.async_step_monitor_decode()
+            selection = [s for s in user_input.get("captures", []) if s]
+            self._compare_selection = selection
+            self._compare_refs = {
+                "temperature": user_input.get("temperature"),
+                "humidity": user_input.get("humidity"),
+            }
+            if (
+                len(
+                    {
+                        self._compare_bits[s][0]
+                        for s in selection
+                        if s in self._compare_bits
+                    }
+                )
+                < 2
+            ):
+                errors["captures"] = "compare_too_few"
+            else:
+                return await self.async_step_monitor_analysis()
+
+        self._compare_bits = await self.hass.async_add_executor_job(
+            self._compare_candidates
+        )
+        best_bits = self._decode_best.bits if self._decode_best else ""
+
+        def similar(bits: str) -> bool:
+            same = sum(a == b for a, b in zip(bits, best_bits, strict=False))
+            return same >= 0.6 * len(best_bits)
+
+        options = []
+        for seq, (bits, ts) in sorted(
+            self._compare_bits.items(), key=lambda item: -item[1][1]
+        ):
+            hex_value = f"{int(bits, 2):0{(len(bits) + 3) // 4}X}"
+            when = self._fmt_ts(ts) if ts else "?"
+            options.append(SelectOptionDict(value=seq, label=f"{when} · 0x{hex_value}"))
+        default = self._compare_selection or [
+            seq for seq, (bits, _) in self._compare_bits.items() if similar(bits)
+        ]
+        distinct = len({bits for bits, _ in self._compare_bits.values()})
+        return self.async_show_form(
+            step_id="monitor_compare",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional("captures", default=default): SelectSelector(
+                        SelectSelectorConfig(
+                            options=options,
+                            multiple=True,
+                            mode=SelectSelectorMode.LIST,
+                        )
+                    ),
+                    vol.Optional(
+                        "temperature",
+                        description={
+                            "suggested_value": self._compare_refs.get("temperature")
+                        },
+                    ): NumberSelector(
+                        NumberSelectorConfig(
+                            min=-40, max=60, step=0.1, mode=NumberSelectorMode.BOX
+                        )
+                    ),
+                    vol.Optional(
+                        "humidity",
+                        description={
+                            "suggested_value": self._compare_refs.get("humidity")
+                        },
+                    ): NumberSelector(
+                        NumberSelectorConfig(
+                            min=0, max=100, step=1, mode=NumberSelectorMode.BOX
+                        )
+                    ),
+                    vol.Required("action", default="analyse"): vol.In(
+                        {
+                            "analyse": self._txt("Analyse", "Analyser"),
+                            "back": self._txt(
+                                "Back to the decoding", "Retour au décodage"
+                            ),
+                        }
+                    ),
+                }
+            ),
+            description_placeholders={
+                "count": str(len(options)),
+                "distinct": str(distinct),
+                "bits": str(len(best_bits)),
+            },
+            errors=errors,
+        )
+
+    async def async_step_monitor_analysis(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Structure found by comparing the selected captures."""
+        if user_input is not None:
+            action = user_input.get("action")
+            if action == "compare":
+                return await self.async_step_monitor_compare()
+            if action == "decode":
+                return await self.async_step_monitor_decode()
+            return await self.async_step_monitor()
+
+        captures = [
+            self._compare_bits[s]
+            for s in self._compare_selection
+            if s in self._compare_bits
+        ]
+        captures.sort(key=lambda item: item[1])
+        frames = [bits for bits, _ in captures]
+        refs = self._compare_refs
+        result = await self.hass.async_add_executor_job(
+            analyse, frames, refs.get("temperature"), refs.get("humidity")
+        )
+        text = self._analysis_text(result, captures)
+        return self.async_show_form(
+            step_id="monitor_analysis",
+            data_schema=vol.Schema(
+                {
+                    vol.Required("action", default="compare"): vol.In(
+                        {
+                            "compare": self._txt(
+                                "Change the captures or values",
+                                "Changer les captures ou les valeurs",
+                            ),
+                            "decode": self._txt(
+                                "Back to the decoding", "Retour au décodage"
+                            ),
+                            "monitor": self._txt(
+                                "Back to the monitor", "Retour au moniteur"
+                            ),
+                        }
+                    ),
+                }
+            ),
+            description_placeholders={"results": text},
+        )
+
+    def _checksum_label(self, chk: Any) -> str:
+        t = self._txt
+        family, _, poly = chk.name.partition(":")
+        end = family.endswith("_end")
+        family = family.removesuffix("_end")
+        width = chk.width
+        if family == "sum":
+            label = t(
+                f"sum of the {width}-bit words", f"somme des mots de {width} bits"
+            )
+        elif family == "xor":
+            label = t(f"XOR of the {width}-bit words", f"XOR des mots de {width} bits")
+        elif family == "parity":
+            label = t("parity", "parité")
+        else:
+            label = f"CRC-{width} poly {poly}" + (
+                t(" (reflected)", " (réfléchi)") if family.endswith("r") else ""
+            )
+        if end:
+            label += t(", aligned on the end", ", alignés sur la fin")
+        if chk.constant:
+            label += (
+                f" + 0x{chk.constant:X}" if chk.offset else f", XOR 0x{chk.constant:X}"
+            )
+        return label
+
+    def _analysis_text(
+        self, result: Analysis, captures: list[tuple[str, float]]
+    ) -> str:
+        """Markdown description of a structure analysis."""
+        t = self._txt
+
+        def hex_of(bits: str) -> str:
+            return f"0x{int(bits, 2):0{(len(bits) + 3) // 4}X}" if bits else ""
+
+        def grouped(text: str) -> str:
+            return " ".join(text[i : i + 4] for i in range(0, len(text), 4))
+
+        lines = [
+            t(
+                f"**{result.frames} captures of {result.length} bits, "
+                f"{result.distinct} different codes.**",
+                f"**{result.frames} captures de {result.length} bits, "
+                f"{result.distinct} codes différents.**",
+            ),
+            "",
+            t(
+                "Bit map (`=` never changes, `*` changes):",
+                "Carte des bits (`=` ne change jamais, `*` change) :",
+            ),
+            f"`{grouped(result.mask)}`",
+        ]
+        warnings = {
+            "identical": t(
+                "All the captures are identical: press other buttons, or wait "
+                "for the sensor value to change, then compare again.",
+                "Toutes les captures sont identiques : appuyez sur d'autres "
+                "boutons, ou attendez que la valeur du capteur change, puis "
+                "comparez à nouveau.",
+            ),
+            "different_devices": t(
+                "Very few bits in common at the start: these captures probably "
+                "come from different devices.",
+                "Très peu de bits communs au début : ces captures viennent "
+                "probablement d'appareils différents.",
+            ),
+            "few_frames": t(
+                "Only two different codes: add captures for more reliable results.",
+                "Seulement deux codes différents : ajoutez des captures pour des "
+                "résultats plus fiables.",
+            ),
+            "mixed_lengths": t(
+                "Captures of other lengths were ignored.",
+                "Les captures d'une autre longueur ont été ignorées.",
+            ),
+        }
+        notes = [warnings[w] for w in result.warnings if w in warnings]
+        if notes:
+            lines += ["", *[f"⚠️ {n}" for n in notes]]
+        if "identical" in result.warnings:
+            return "\n".join(lines)
+
+        first = captures[0][0] if captures else ""
+        lines += ["", t("**Probable structure**", "**Structure probable**")]
+        if result.id_bits:
+            ident = first[: result.id_bits]
+            lines.append(
+                "- "
+                + t("identifier (never changes)", "identifiant (ne change jamais)")
+                + f" : bits 0–{result.id_bits - 1} = `{grouped(ident)}`"
+                + (f" ({hex_of(ident)})" if result.id_bits >= 4 else "")
+            )
+        for fld in result.fields[1:] if result.id_bits else result.fields:
+            kind = (
+                t("constant", "constant")
+                if fld.constant
+                else t(
+                    f"changing ({len(set(fld.values))} values)",
+                    f"variable ({len(set(fld.values))} valeurs)",
+                )
+            )
+            lines.append(f"- bits {fld.label} : {kind}")
+
+        for rel in result.relations:
+            a = f"{rel.first[0]}–{rel.first[1] - 1}"
+            b = f"{rel.second[0]}–{rel.second[1] - 1}"
+            lines.append(
+                "- "
+                + (
+                    t(
+                        f"bits {a} are always the **inverse** of bits {b} "
+                        "(check field)",
+                        f"les bits {a} sont toujours l'**inverse** des bits {b} "
+                        "(champ de vérification)",
+                    )
+                    if rel.inverted
+                    else t(
+                        f"bits {a} always **equal** bits {b} (repeated field)",
+                        f"les bits {a} sont toujours **égaux** aux bits {b} "
+                        "(champ répété)",
+                    )
+                )
+            )
+        for chk in result.checksums[:3]:
+            name = self._checksum_label(chk)
+            lines.append(
+                "- "
+                + t(
+                    f"**checksum** on the last {chk.width} bit(s): {name}, "
+                    f"computed from bit {chk.data_start}",
+                    f"**somme de contrôle** sur les {chk.width} dernier(s) bit(s) : "
+                    f"{name}, calculée à partir du bit {chk.data_start}",
+                )
+                + f" ({t('chance of coincidence', 'risque de coïncidence')} "
+                f"< {max(chk.random_match, 1e-6):.0e})"
+            )
+        if not result.checksums and result.distinct >= 3:
+            lines.append(
+                "- "
+                + t(
+                    "no usual checksum found (sum, XOR, CRC-4/8, parity)",
+                    "aucune somme de contrôle usuelle trouvée (somme, XOR, "
+                    "CRC-4/8, parité)",
+                )
+            )
+        for cand in result.values:
+            kind = (
+                t("temperature", "température")
+                if cand.kind == "temperature"
+                else t("humidity", "humidité")
+            )
+            unit = " °C" if cand.kind == "temperature" else " %"
+            values = ", ".join(f"{v:g}" for v in cand.values)
+            lines.append(
+                f"- **{kind}** ? bits {cand.start}–{cand.end - 1} "
+                f"({cand.encoding}) : {values}{unit}"
+            )
+        refs = self._compare_refs
+        if refs.get("temperature") is None and refs.get("humidity") is None:
+            lines.append(
+                "- "
+                + t(
+                    "For a sensor, enter the temperature/humidity it displays "
+                    "to look for them in the bits.",
+                    "Pour une sonde, indiquez la température/humidité affichée "
+                    "pour les chercher dans les bits.",
+                )
+            )
+        elif not result.values:
+            lines.append(
+                "- "
+                + t(
+                    "the values entered were not found in the bits",
+                    "les valeurs indiquées n'ont pas été trouvées dans les bits",
+                )
+            )
+
+        # Codes seen, with what changes.
+        changing = [f for f in result.fields if not f.constant]
+        lines += ["", t("**Codes compared**", "**Codes comparés**")]
+        seen: dict[str, int] = {}
+        for bits, _ in captures:
+            seen[bits] = seen.get(bits, 0) + 1
+        for bits, count in list(seen.items())[:20]:
+            parts = " ".join(bits[f.start : f.end] for f in changing)
+            lines.append(
+                f"- `{hex_of(bits)}` · {t('changing bits', 'bits variables')} "
+                f"`{parts}`" + (f" ×{count}" if count > 1 else "")
+            )
+        return "\n".join(lines)
 
     async def async_step_decode_add(
         self, user_input: dict[str, Any] | None = None

@@ -240,6 +240,23 @@
         "data": {
           "confirm": "Apply these changes"
         }
+      },
+      "monitor_compare": {
+        "title": "Compare captures",
+        "description": "Select captures of **the same device**: different buttons of a remote, or the same sensor at different times. {count} captures of the history decode like this one ({bits} bits, {distinct} different codes); the most similar ones are pre-selected.\n\nFor a sensor, you can enter the temperature and humidity it displays: they will be searched in the bits.",
+        "data": {
+          "captures": "Captures to compare",
+          "temperature": "Displayed temperature (°C, optional)",
+          "humidity": "Displayed humidity (%, optional)",
+          "action": "Next"
+        }
+      },
+      "monitor_analysis": {
+        "title": "Structure analysis",
+        "description": "{results}\n\n*Hypotheses deduced from the captures: the more different codes, the more reliable.*",
+        "data": {
+          "action": "Next"
+        }
       }
     },
     "error": {
@@ -254,7 +271,8 @@
       "invalid_command": "Invalid command: expected 10;protocol;id;switch;command;",
       "esphome_action_unknown": "Unknown action: check its name (domain.action) and that the ESPHome device is online.",
       "backup_missing": "Choose a file or paste a backup.",
-      "backup_invalid": "This is not a valid RF433Link backup."
+      "backup_invalid": "This is not a valid RF433Link backup.",
+      "compare_too_few": "Select at least two different codes."
     },
     "abort": {
       "already_configured": "This device is already configured.",

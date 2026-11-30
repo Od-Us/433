@@ -91,21 +91,27 @@ async def test_cover_setup_and_control(hass, mock_serial_connection):
     assert state.attributes.get("movement_state") == "opening"
 
     # Dispatcher STOP
-    dispatcher_send(hass, signal_update(entry.entry_id, "RTS_0a1b2c_0"), {"CMD": "STOP"})
+    dispatcher_send(
+        hass, signal_update(entry.entry_id, "RTS_0a1b2c_0"), {"CMD": "STOP"}
+    )
     await hass.async_block_till_done()
     state = hass.states.get("cover.living_room_blinds")
     assert state.state == "unknown"
     assert state.attributes.get("movement_state") == "stopped"
 
     # Dispatcher DOWN
-    dispatcher_send(hass, signal_update(entry.entry_id, "RTS_0a1b2c_0"), {"CMD": "DOWN"})
+    dispatcher_send(
+        hass, signal_update(entry.entry_id, "RTS_0a1b2c_0"), {"CMD": "DOWN"}
+    )
     await hass.async_block_till_done()
     state = hass.states.get("cover.living_room_blinds")
     assert state.state == "closing"
     assert state.attributes.get("movement_state") == "closing"
 
     # Dispatcher unknown command (should be ignored)
-    dispatcher_send(hass, signal_update(entry.entry_id, "RTS_0a1b2c_0"), {"CMD": "UNKNOWN"})
+    dispatcher_send(
+        hass, signal_update(entry.entry_id, "RTS_0a1b2c_0"), {"CMD": "UNKNOWN"}
+    )
     await hass.async_block_till_done()
     state = hass.states.get("cover.living_room_blinds")
     assert state.state == "closing"
@@ -162,7 +168,9 @@ async def test_cover_inverted(hass, mock_serial_connection):
     assert state.state == "closing"
 
     # Inverted dispatcher DOWN -> direction is inverted, so it's opening
-    dispatcher_send(hass, signal_update(entry.entry_id, "RTS_0a1b2c_1"), {"CMD": "DOWN"})
+    dispatcher_send(
+        hass, signal_update(entry.entry_id, "RTS_0a1b2c_1"), {"CMD": "DOWN"}
+    )
     await hass.async_block_till_done()
     state = hass.states.get("cover.inverted_blinds")
     assert state.state == "opening"

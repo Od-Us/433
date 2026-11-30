@@ -25,17 +25,19 @@ async def test_radio_frequency_transmitter(hass, mock_serial_connection):
     state = hass.states.get("radio_frequency.rf433link_com1_transmitter")
     # If the domain is not radio_frequency, check if it falls back to a different domain
     if state is None:
-         # Depending on pre-2026.5 version fallback, it might register as entity under DOMAIN/platform domain
-         # Let's search the state registry for any entity ending with transmitter
-         transmitter_states = [s for s in hass.states.async_all() if s.entity_id.endswith("transmitter")]
-         assert len(transmitter_states) == 1
-         state = transmitter_states[0]
+        # Depending on pre-2026.5 version fallback, it might register as entity under DOMAIN/platform domain
+        # Let's search the state registry for any entity ending with transmitter
+        transmitter_states = [
+            s for s in hass.states.async_all() if s.entity_id.endswith("transmitter")
+        ]
+        assert len(transmitter_states) == 1
+        state = transmitter_states[0]
 
     assert state is not None
     if state.entity_id.startswith("radio_frequency."):
-         assert state.state == "unknown"
+        assert state.state == "unknown"
     else:
-         assert state.state == "ready"
+        assert state.state == "ready"
     assert state.attributes.get("supported_frequencies") == [433.92]
 
     # 2. Test send_command service call
@@ -64,4 +66,3 @@ async def test_radio_frequency_transmitter(hass, mock_serial_connection):
         assert "T" in updated_state.state  # Check for ISO timestamp format
     else:
         assert updated_state.state == "ready"
-

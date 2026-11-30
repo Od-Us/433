@@ -61,7 +61,8 @@ async def test_create_button_on_new_device(hass, mock_serial_connection):
 
     result = await _open_monitor(hass, entry)
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"level": "decoded", "raw_mode": "off", "line": _seq(hub, raw)}
+        result["flow_id"],
+        {"level": "decoded", "raw_mode": "off", "line": _seq(hub, raw)},
     )
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"action": "command"}
@@ -79,13 +80,16 @@ async def test_create_button_on_new_device(hass, mock_serial_connection):
     assert result["type"] == "create_entry"
     await hass.async_block_till_done()
 
-    (button_id, cfg), = entry.options["buttons"].items()
+    ((button_id, cfg),) = entry.options["buttons"].items()
     assert cfg["command"] == "10;Kaku;41;1;ON;"
     state = hass.states.get("button.garage_remote_garage_on")
     assert state is not None
 
     await hass.services.async_call(
-        "button", "press", {"entity_id": "button.garage_remote_garage_on"}, blocking=True
+        "button",
+        "press",
+        {"entity_id": "button.garage_remote_garage_on"},
+        blocking=True,
     )
     assert b"10;Kaku;41;1;ON;\n" in mock_serial_connection["writer"].written
 
@@ -108,7 +112,8 @@ async def test_invalid_command_rejected(hass, mock_serial_connection):
     hub.handle_line(raw)
     result = await _open_monitor(hass, entry)
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"level": "decoded", "raw_mode": "off", "line": _seq(hub, raw)}
+        result["flow_id"],
+        {"level": "decoded", "raw_mode": "off", "line": _seq(hub, raw)},
     )
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"action": "command"}
@@ -183,3 +188,62 @@ async def test_decode_real_capture_and_create_device(hass, mock_serial_connectio
     )
     assert result["type"] == "create_entry"
     assert entry.options["switches"] == {"EV1527_0A7F71_4": "Portail"}
+
+
+def _fan_line(command, counter):
+    ident = "00001001101011011011"
+    cmd = format(command, "04b")
+    inv = "".join("1" if b == "0" else "0" for b in cmd)
+    bits = ident + inv + "01" + cmd
+    pulses = []
+    for _ in range(4):
+        for bit in bits:
+            pulses += [1050, 360] if bit == "1" else [360, 1050]
+        pulses += [1050 if bits[-1] == "1" else 360, 9000]
+    pulses = pulses[:-1]
+    return (
+        f"20;{counter:02X};DEBUG;Pulses={len(pulses)};"
+        f"Pulses(uSec)={','.join(map(str, pulses))};"
+    )
+
+
+async def test_compare_captures_finds_the_structure(hass, mock_serial_connection):
+    entry = await _setup(hass, {})
+    hub = entry.runtime_data.hub
+    lines = [_fan_line(n, 0x10 + i) for i, n in enumerate((0, 3, 5, 9, 10))]
+    for line in lines:
+        hub.handle_line(line)
+
+    result = await _open_monitor(hass, entry, "raw")
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"level": "raw", "raw_mode": "off", "line": _seq(hub, lines[0])},
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"action": "decode"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"action": "compare"}
+    )
+    assert result["step_id"] == "monitor_compare"
+    assert result["description_placeholders"]["count"] == "5"
+
+    # A single capture is refused
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"captures": [_seq(hub, lines[0])], "action": "analyse"}
+    )
+    assert result["errors"] == {"captures": "compare_too_few"}
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"captures": [_seq(hub, line) for line in lines], "action": "analyse"},
+    )
+    assert result["step_id"] == "monitor_analysis"
+    text = result["description_placeholders"]["results"]
+    assert "bits 0–19" in text and "0x09ADB" in text
+    assert "inverse" in text
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"action": "decode"}
+    )
+    assert result["step_id"] == "monitor_decode"

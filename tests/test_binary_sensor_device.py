@@ -67,13 +67,17 @@ async def test_binary_sensor_setup_and_updates(hass, mock_serial_connection):
     assert motion_state.state == STATE_OFF
 
     # 4. Test other universal commands (OPEN / CLOSE)
-    dispatcher_send(hass, signal_update(entry.entry_id, "NewKaku_abc_2"), {"CMD": "OPEN"})
+    dispatcher_send(
+        hass, signal_update(entry.entry_id, "NewKaku_abc_2"), {"CMD": "OPEN"}
+    )
     await hass.async_block_till_done()
 
     door_state = hass.states.get("binary_sensor.door_sensor")
     assert door_state.state == STATE_ON
 
-    dispatcher_send(hass, signal_update(entry.entry_id, "NewKaku_abc_2"), {"CMD": "CLOSE"})
+    dispatcher_send(
+        hass, signal_update(entry.entry_id, "NewKaku_abc_2"), {"CMD": "CLOSE"}
+    )
     await hass.async_block_till_done()
 
     door_state = hass.states.get("binary_sensor.door_sensor")
@@ -110,7 +114,9 @@ async def test_binary_sensor_off_delay(hass, mock_serial_connection):
     assert state.state == STATE_OFF
 
     # Trigger motion
-    dispatcher_send(hass, signal_update(entry.entry_id, "Kaku_motion"), {"CMD": "MOTION"})
+    dispatcher_send(
+        hass, signal_update(entry.entry_id, "Kaku_motion"), {"CMD": "MOTION"}
+    )
     await hass.async_block_till_done()
 
     state = hass.states.get("binary_sensor.pir_sensor")

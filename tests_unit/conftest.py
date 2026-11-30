@@ -29,6 +29,7 @@ hub = importlib.import_module(f"{PKG}.hub")
 devices = importlib.import_module(f"{PKG}.devices")
 decoder = importlib.import_module(f"{PKG}.decoder")
 backup = importlib.import_module(f"{PKG}.backup")
+analysis = importlib.import_module(f"{PKG}.analysis")
 
 
 @pytest.hookimpl(tryfirst=True)

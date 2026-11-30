@@ -28,22 +28,15 @@ async def test_connection_binary_sensor(hass, mock_serial_connection):
 
     # 2. Simulate disconnection dispatcher signal
     from homeassistant.helpers.dispatcher import dispatcher_send
-    dispatcher_send(
-        hass,
-        signal_connection(entry.entry_id),
-        False
-    )
+
+    dispatcher_send(hass, signal_connection(entry.entry_id), False)
     await hass.async_block_till_done()
 
     state = hass.states.get("binary_sensor.rf433link_com1_connection_status")
     assert state.state == STATE_OFF
 
     # 3. Simulate reconnection dispatcher signal
-    dispatcher_send(
-        hass,
-        signal_connection(entry.entry_id),
-        True
-    )
+    dispatcher_send(hass, signal_connection(entry.entry_id), True)
     await hass.async_block_till_done()
 
     state = hass.states.get("binary_sensor.rf433link_com1_connection_status")

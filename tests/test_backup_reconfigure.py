@@ -73,9 +73,7 @@ async def test_reconfigure_port(hass, mock_serial_connection):
     assert entry.options["switches"] == {"Kaku_41_1": "Lamp"}
 
 
-async def test_backup_export_then_import_on_other_gateway(
-    hass, mock_serial_connection
-):
+async def test_backup_export_then_import_on_other_gateway(hass, mock_serial_connection):
     source = await _setup(hass)
 
     result = await hass.config_entries.options.async_init(source.entry_id)
@@ -92,9 +90,7 @@ async def test_backup_export_then_import_on_other_gateway(
     assert result["description_placeholders"]["path"].endswith(".json")
 
     # Restore on a second gateway that already has another device
-    target = await _setup(
-        hass, port="COM2", options={"switches": {"Kaku_42_1": "Fan"}}
-    )
+    target = await _setup(hass, port="COM2", options={"switches": {"Kaku_42_1": "Fan"}})
     result = await hass.config_entries.options.async_init(target.entry_id)
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "backup"}

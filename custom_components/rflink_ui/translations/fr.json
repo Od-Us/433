@@ -240,6 +240,23 @@
         "data": {
           "confirm": "Appliquer ces changements"
         }
+      },
+      "monitor_compare": {
+        "title": "Comparer des captures",
+        "description": "Sélectionnez des captures **du même appareil** : différents boutons d'une télécommande, ou la même sonde à différents moments. {count} captures de l'historique se décodent comme celle-ci ({bits} bits, {distinct} codes différents) ; les plus ressemblantes sont présélectionnées.\n\nPour une sonde, vous pouvez indiquer la température et l'humidité qu'elle affiche : elles seront cherchées dans les bits.",
+        "data": {
+          "captures": "Captures à comparer",
+          "temperature": "Température affichée (°C, facultatif)",
+          "humidity": "Humidité affichée (%, facultatif)",
+          "action": "Ensuite"
+        }
+      },
+      "monitor_analysis": {
+        "title": "Analyse de structure",
+        "description": "{results}\n\n*Hypothèses déduites des captures : plus il y a de codes différents, plus elles sont fiables.*",
+        "data": {
+          "action": "Ensuite"
+        }
       }
     },
     "error": {
@@ -254,7 +271,8 @@
       "invalid_command": "Commande invalide : format attendu 10;protocole;id;switch;commande;",
       "esphome_action_unknown": "Action inconnue : vérifiez son nom (domaine.action) et que l'appareil ESPHome est en ligne.",
       "backup_missing": "Choisissez un fichier ou collez une sauvegarde.",
-      "backup_invalid": "Ce n'est pas une sauvegarde RF433Link valide."
+      "backup_invalid": "Ce n'est pas une sauvegarde RF433Link valide.",
+      "compare_too_few": "Sélectionnez au moins deux codes différents."
     },
     "abort": {
       "already_configured": "Cet appareil est déjà configuré.",

@@ -33,15 +33,11 @@ async def test_sensor_setup_and_updates(hass, mock_serial_connection):
     # BAT = "OK"
     # RSSI = "6" (custom/unknown key)
     from homeassistant.helpers.dispatcher import dispatcher_send
+
     dispatcher_send(
         hass,
         signal_update(entry.entry_id, "Oregon_0A4C"),
-        {
-            "TEMP": "00ba",
-            "HUM": "40",
-            "BAT": "OK",
-            "RSSI": "6"
-        }
+        {"TEMP": "00ba", "HUM": "40", "BAT": "OK", "RSSI": "6"},
     )
     await hass.async_block_till_done()
 
@@ -49,9 +45,12 @@ async def test_sensor_setup_and_updates(hass, mock_serial_connection):
     temp_state = hass.states.get("sensor.garden_sensor_temperature")
     assert temp_state.state == "18.6"
     assert temp_state.attributes.get("unit_of_measurement") == "°C"
-    assert hass.states.get("sensor.garden_sensor_humidity").attributes.get(
-        "unit_of_measurement"
-    ) == "%"
+    assert (
+        hass.states.get("sensor.garden_sensor_humidity").attributes.get(
+            "unit_of_measurement"
+        )
+        == "%"
+    )
     assert hass.states.get("sensor.garden_sensor_battery").attributes.get("icon") == (
         "mdi:battery"
     )
@@ -74,7 +73,7 @@ async def test_sensor_setup_and_updates(hass, mock_serial_connection):
         {
             "TEMP": "8036",
             "BAT": "LOW",
-        }
+        },
     )
     await hass.async_block_till_done()
 
@@ -102,7 +101,9 @@ async def test_f007_th_channel_alias(hass, mock_serial_connection):
     await hass.async_block_till_done()
 
     # Simulate receiving RFLink packet with raw ID 45246 (lowest hex digit 6 -> CH7)
-    entry.runtime_data.hub.handle_line("20;62;F007_TH;ID=45246;TEMP=00d2;HUM=55;BAT=OK;")
+    entry.runtime_data.hub.handle_line(
+        "20;62;F007_TH;ID=45246;TEMP=00d2;HUM=55;BAT=OK;"
+    )
     await hass.async_block_till_done()
 
     temp_state = hass.states.get("sensor.patio_sensor_temperature")
@@ -187,9 +188,6 @@ async def test_sensor_force_update_same_value(hass, mock_serial_connection):
     state2 = hass.states.get("sensor.garden_sensor_temperature")
     assert state2.state == "18.6"
     assert state2.last_updated > last_updated1
-
-
-
 
 
 async def test_weather_station_fields(hass, mock_serial_connection):

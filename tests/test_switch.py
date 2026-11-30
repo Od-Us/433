@@ -33,11 +33,8 @@ async def test_switch_setup_and_control(hass, mock_serial_connection):
     # 2. Simulate dispatcher update (Turn ON)
     # Dispatcher updates the state by sending the raw parsed dictionary
     from homeassistant.helpers.dispatcher import dispatcher_send
-    dispatcher_send(
-        hass,
-        signal_update(entry.entry_id, "Unitec_1a4a_4"),
-        {"CMD": "ON"}
-    )
+
+    dispatcher_send(hass, signal_update(entry.entry_id, "Unitec_1a4a_4"), {"CMD": "ON"})
     await hass.async_block_till_done()
 
     state = hass.states.get("switch.living_room_switch")
@@ -45,9 +42,7 @@ async def test_switch_setup_and_control(hass, mock_serial_connection):
 
     # Simulate dispatcher update (Turn OFF)
     dispatcher_send(
-        hass,
-        signal_update(entry.entry_id, "Unitec_1a4a_4"),
-        {"CMD": "OFF"}
+        hass, signal_update(entry.entry_id, "Unitec_1a4a_4"), {"CMD": "OFF"}
     )
     await hass.async_block_till_done()
 
@@ -61,7 +56,7 @@ async def test_switch_setup_and_control(hass, mock_serial_connection):
         {"entity_id": "switch.living_room_switch"},
         blocking=True,
     )
-    
+
     state = hass.states.get("switch.living_room_switch")
     assert state.state == STATE_ON
 
@@ -77,7 +72,7 @@ async def test_switch_setup_and_control(hass, mock_serial_connection):
         {"entity_id": "switch.living_room_switch"},
         blocking=True,
     )
-    
+
     state = hass.states.get("switch.living_room_switch")
     assert state.state == STATE_OFF
     assert b"10;Unitec;1a4a;4;OFF;\n" in writer.written
