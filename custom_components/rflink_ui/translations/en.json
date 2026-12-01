@@ -49,7 +49,8 @@
           "remove": "Remove a device, a button or a virtual remote",
           "monitor": "Signal monitor (decoded / raw)",
           "settings": "Gateway settings",
-          "backup": "Backup / restore the configuration"
+          "backup": "Backup / restore the configuration",
+          "activity": "Radio activity and chatty neighbours"
         }
       },
       "add_learned": {
@@ -308,6 +309,13 @@
           "tx_repeats": "RFLink: sends per command (empty = general setting)",
           "tx_esp_repeats": "ESPHome: frame repetitions (empty = general setting)"
         }
+      },
+      "activity": {
+        "title": "Radio activity",
+        "description": "{overview}\n\n**{count} unknown emitter(s)** heard in the last hour (decoded but not configured: neighbours, other sensors…), most active first. 🟢 low (< 60/h) · 🟡 moderate (< 240/h) · 🟠 high (< 900/h) · 🔴 excessive.\n\n{talkers}\n\n**Submit to refresh.**",
+        "data": {
+          "close": "Back to the menu"
+        }
       }
     },
     "error": {
@@ -429,6 +437,12 @@
           "high": "High",
           "saturated": "Saturated"
         }
+      },
+      "rf_unknown_emitters": {
+        "name": "Unknown emitters"
+      },
+      "rf_top_talker": {
+        "name": "Most active unknown emitter"
       }
     },
     "event": {

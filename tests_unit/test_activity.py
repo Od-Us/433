@@ -66,3 +66,47 @@ def test_collision_model():
     for i in range(360):
         act.record(activity.DECODED, i * 10.0)
     assert act.summary(3600.0)["collision"] == 2.96
+
+
+def test_talkers_most_active_first_with_level():
+    act = activity.RFActivity()
+    act.started = 0.0
+    now = 3600.0
+    for i in range(1200):  # one frame every 3 s: excessive
+        act.record(activity.DECODED, i * 3.0)
+        act.record_unknown("Chatty_01", "Chatty", "sensor", i * 3.0)
+    for i in range(100):  # weather sensor, every 36 s
+        act.record(activity.DECODED, i * 36.0)
+        act.record_unknown("Oregon_0A4C", "Oregon TempHygro", "sensor", i * 36.0)
+    act.record(activity.DECODED, 100.0)
+    act.record_unknown("Kaku_99", "Kaku", "switch", 100.0)
+    count, rows = act.talkers(now, limit=2)
+    assert count == 3
+    assert [r["id"] for r in rows] == ["Chatty_01", "Oregon_0A4C"]
+    assert rows[0]["per_hour"] == 1200 and rows[0]["level"] == "excessive"
+    assert rows[1]["level"] == "moderate"
+    assert rows[0]["protocol"] == "Chatty"
+    assert 90 < rows[0]["share"] < 93
+
+
+def test_talkers_forget_silent_emitters():
+    act = activity.RFActivity()
+    act.started = 0.0
+    act.record_unknown("Old_1", "Old", None, 10.0)
+    assert act.talkers(100.0)[0] == 1
+    assert act.talkers(7300.0)[0] == 0
+
+
+def test_talker_level_thresholds():
+    assert activity.talker_level(10) == "low"
+    assert activity.talker_level(120) == "moderate"
+    assert activity.talker_level(600) == "high"
+    assert activity.talker_level(5000) == "excessive"
+
+
+def test_talkers_memory_bound():
+    act = activity.RFActivity()
+    act.started = 0.0
+    for i in range(activity.MAX_SOURCES + 20):
+        act.record_unknown(f"Id_{i}", "P", None, float(i))
+    assert act.talkers(1000.0, limit=1)[0] == activity.MAX_SOURCES

@@ -203,6 +203,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: RFLinkConfigEntry) -> bo
             command,
         ):
             entry.runtime_data.hub.activity.record(KNOWN)
+        elif source := packet.remote_id or packet.device_id:
+            entry.runtime_data.hub.activity.record_unknown(
+                source, packet.protocol, packet.device_type
+            )
         hass.bus.async_fire(
             EVENT_RECEIVED,
             {

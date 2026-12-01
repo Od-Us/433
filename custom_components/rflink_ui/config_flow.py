@@ -31,6 +31,7 @@ from homeassistant.helpers.selector import (
 from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
+from .activity import saturation_level
 from .analysis import Analysis, analyse
 from .backup import (
     BackupError,
@@ -434,9 +435,84 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                 "modify",
                 "remove",
                 "monitor",
+                "activity",
                 "settings",
                 "backup",
             ],
+        )
+
+    # -------------------------------------------------------- radio activity
+
+    async def async_step_activity(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Radio activity of the last hour and the most active unknown emitters."""
+        hub = self._hub()
+        if hub is None:
+            return self.async_abort(reason="not_loaded")
+        if user_input is not None and user_input.get("close"):
+            return await self.async_step_init()
+
+        summary = hub.activity.summary()
+        count, talkers = hub.activity.talkers(limit=15)
+        level_labels = {
+            "low": self._txt("low", "faible"),
+            "moderate": self._txt("moderate", "modérée"),
+            "high": self._txt("high", "élevée"),
+            "saturated": self._txt("saturated", "saturée"),
+            "excessive": self._txt("excessive", "excessive"),
+        }
+        icons = {"low": "🟢", "moderate": "🟡", "high": "🟠", "excessive": "🔴"}
+        lines = []
+        for row in talkers:
+            kind = f" · {row['type']}" if row.get("type") else ""
+            lines.append(
+                f"{icons.get(str(row['level']), '')} **{row['id']}**{kind}  \n"
+                + self._txt(
+                    f"{row['per_hour']}/h ({row['share']} % of the signals) · "
+                    f"{level_labels[str(row['level'])]} · last "
+                    f"{self._fmt_ts(float(row['last_seen']))}",
+                    f"{row['per_hour']}/h ({row['share']} % des signaux) · "
+                    f"{level_labels[str(row['level'])]} · dernier "
+                    f"{self._fmt_ts(float(row['last_seen']))}",
+                )
+            )
+        if not lines:
+            lines.append(
+                self._txt(
+                    "No unknown emitter heard yet.",
+                    "Aucun émetteur inconnu entendu pour l'instant.",
+                )
+            )
+        undecoded = (
+            str(summary["raw"])
+            if hub.debug_mode is not None
+            else self._txt(
+                "not counted (pulse mode off)", "non comptés (mode impulsions coupé)"
+            )
+        )
+        overview = self._txt(
+            f"Over {summary['window_minutes']} min: **{summary['total']}/h** signals "
+            f"({summary['known']}/h from your devices, {summary['other']}/h from "
+            f"others, undecoded: {undecoded}) · busiest minute "
+            f"{summary['peak_per_minute']} · collision risk "
+            f"{summary['collision']} % · saturation "
+            f"**{level_labels[saturation_level(summary)]}**",
+            f"Sur {summary['window_minutes']} min : **{summary['total']}/h** signaux "
+            f"({summary['known']}/h de vos appareils, {summary['other']}/h d'autres "
+            f"appareils, non décodés : {undecoded}) · minute la plus chargée "
+            f"{summary['peak_per_minute']} · risque de collision "
+            f"{summary['collision']} % · saturation "
+            f"**{level_labels[saturation_level(summary)]}**",
+        )
+        return self.async_show_form(
+            step_id="activity",
+            data_schema=vol.Schema({vol.Optional("close", default=False): bool}),
+            description_placeholders={
+                "overview": overview,
+                "count": str(count),
+                "talkers": "\n\n".join(lines),
+            },
         )
 
     # ------------------------------------------------------- signal monitor

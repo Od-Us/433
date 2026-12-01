@@ -49,7 +49,8 @@
           "remove": "Supprimer un appareil, un bouton ou une télécommande virtuelle",
           "monitor": "Moniteur des signaux (décodé / brut)",
           "settings": "Réglages de la passerelle",
-          "backup": "Sauvegarder / restaurer la configuration"
+          "backup": "Sauvegarder / restaurer la configuration",
+          "activity": "Activité radio et voisins bavards"
         }
       },
       "add_learned": {
@@ -308,6 +309,13 @@
           "tx_repeats": "RFLink : envois par commande (vide = réglage général)",
           "tx_esp_repeats": "ESPHome : répétitions de la trame (vide = réglage général)"
         }
+      },
+      "activity": {
+        "title": "Activité radio",
+        "description": "{overview}\n\n**{count} émetteur(s) inconnu(s)** entendu(s) dans la dernière heure (décodés mais non configurés : voisins, autres sondes…), les plus actifs en premier. 🟢 faible (< 60/h) · 🟡 modérée (< 240/h) · 🟠 élevée (< 900/h) · 🔴 excessive.\n\n{talkers}\n\n**Validez pour actualiser.**",
+        "data": {
+          "close": "Revenir au menu"
+        }
       }
     },
     "error": {
@@ -429,6 +437,12 @@
           "high": "Élevée",
           "saturated": "Saturée"
         }
+      },
+      "rf_unknown_emitters": {
+        "name": "Émetteurs inconnus"
+      },
+      "rf_top_talker": {
+        "name": "Émetteur inconnu le plus actif"
       }
     },
     "event": {

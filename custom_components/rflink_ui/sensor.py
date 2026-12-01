@@ -39,6 +39,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.restore_state import async_get as async_get_restore_data
+from homeassistant.util import dt as dt_util
 
 from . import RFLinkConfigEntry
 from .activity import saturation_level
@@ -200,7 +201,10 @@ ACTIVITY_SENSORS: tuple[tuple[str, str, str | None, str], ...] = (
     ("rf_peak", "peak_per_minute", "/min", "mdi:chart-bell-curve"),
     ("rf_collision", "collision", PERCENTAGE, "mdi:car-brake-alert"),
     ("rf_saturation", "saturation", None, "mdi:signal-cellular-3"),
+    ("rf_unknown_emitters", "unknown_emitters", None, "mdi:account-question"),
+    ("rf_top_talker", "top_talker", None, "mdi:bullhorn"),
 )
+TOP_TALKERS = 10
 ACTIVITY_INTERVAL = timedelta(seconds=60)
 
 
@@ -231,12 +235,29 @@ def activity_summary(entry: RFLinkConfigEntry) -> dict[str, Any]:
     summary: dict[str, Any] = hub.activity.summary()
     summary["saturation"] = saturation_level(summary)
     summary["debug"] = hub.debug_mode is not None
+    count, talkers = hub.activity.talkers(limit=TOP_TALKERS)
+    summary["unknown_emitters"] = count
+    summary["talkers"] = [
+        {
+            key: (
+                dt_util.utc_from_timestamp(value).isoformat(timespec="seconds")
+                if key in ("last_seen", "first_seen")
+                else value
+            )
+            for key, value in row.items()
+            if value is not None
+        }
+        for row in talkers
+    ]
+    summary["top_talker"] = talkers[0]["id"] if talkers else None
     return summary
 
 
 class RFActivitySensor(SensorEntity):
     """Radio activity seen by the gateway (sliding hour)."""
 
+    # The emitter list changes every minute: not worth keeping in history.
+    _unrecorded_attributes = frozenset({"top"})
     _attr_has_entity_name = True
     _attr_should_poll = False
 
@@ -258,6 +279,8 @@ class RFActivitySensor(SensorEntity):
         if field == "saturation":
             self._attr_device_class = SensorDeviceClass.ENUM
             self._attr_options = ["low", "moderate", "high", "saturated"]
+        elif field == "top_talker":
+            pass  # text: id of the emitter
         else:
             self._attr_state_class = SensorStateClass.MEASUREMENT
             if field == "collision":
@@ -284,6 +307,12 @@ class RFActivitySensor(SensorEntity):
                 "signal_duration_ms": summary["airtime_ms"],
                 "signal_duration_measured": summary["airtime_measured"],
             }
+        if self._field == "unknown_emitters":
+            attributes["top"] = summary["talkers"]
+        if self._field == "top_talker" and summary["talkers"]:
+            top = dict(summary["talkers"][0])
+            top.pop("id", None)
+            attributes |= top
         self._attr_extra_state_attributes = attributes
         self.async_write_ha_state()
 

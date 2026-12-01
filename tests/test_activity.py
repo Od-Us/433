@@ -52,3 +52,34 @@ async def test_activity_sensors(hass, mock_serial_connection):
     assert state.attributes["undecoded"] == summary["raw"]
     assert int(hass.states.get(entity("rf_known")).state) == summary["known"]
     assert int(hass.states.get(entity("rf_other")).state) == summary["other"]
+
+    # Unknown emitters: the neighbour switch and the Oregon sensor, not mine.
+    for _ in range(5):
+        hub.handle_line("20;14;Oregon TempHygro;ID=0A4C;TEMP=00ba;HUM=40;")
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=122))
+    await hass.async_block_till_done()
+    state = hass.states.get(entity("rf_unknown_emitters"))
+    assert int(state.state) == 2
+    top = state.attributes["top"]
+    assert top[0]["id"].startswith("Oregon") and top[0]["count"] == 6
+    assert all(not row["id"].startswith("Kaku_41") for row in top)
+    talker = hass.states.get(entity("rf_top_talker"))
+    assert talker.state == top[0]["id"]
+    assert talker.attributes["level"] in ("low", "moderate", "high", "excessive")
+
+    # Options flow view
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "activity"}
+    )
+    assert result["step_id"] == "activity"
+    assert "Oregon" in result["description_placeholders"]["talkers"]
+    assert result["description_placeholders"]["count"] == "2"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"close": False}
+    )
+    assert result["step_id"] == "activity"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"close": True}
+    )
+    assert result["type"] == "menu"
