@@ -150,7 +150,9 @@
           "inverted": "Inverser le sens",
           "type": "Type de lumière",
           "device_class": "Classe d'appareil",
-          "off_delay": "Délai d'extinction automatique (secondes)"
+          "off_delay": "Délai d'extinction automatique (secondes)",
+          "tx_repeats": "RFLink : envois par commande (vide = réglage général)",
+          "tx_esp_repeats": "ESPHome : répétitions de la trame (vide = réglage général)"
         }
       },
       "learned_target": {
@@ -296,6 +298,15 @@
           "device": "Appareil",
           "device_name": "Nom du nouvel appareil",
           "test": "Tester (émettre maintenant, sans enregistrer)"
+        }
+      },
+      "edit_remote": {
+        "title": "Modifier une télécommande virtuelle",
+        "description": "Boutons : {buttons}\n\nLes répétitions s'appliquent à tous les boutons de cette télécommande ; laissez vide pour utiliser les réglages généraux de la passerelle.",
+        "data": {
+          "name": "Nom",
+          "tx_repeats": "RFLink : envois par commande (vide = réglage général)",
+          "tx_esp_repeats": "ESPHome : répétitions de la trame (vide = réglage général)"
         }
       }
     },

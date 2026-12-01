@@ -51,6 +51,8 @@ from .const import (
     CONF_ESP_REPEATS,
     CONF_ESPHOME_ACTION,
     CONF_REPEATS,
+    CONF_TX_ESP_REPEATS,
+    CONF_TX_REPEATS,
     DEFAULT_ALERT_AFTER,
     DEFAULT_ESP_GAP,
     DEFAULT_ESP_REPEATS,
@@ -1335,8 +1337,21 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             _, device_id, remote_name = target.split("|", 2)
             config["device_id"] = device_id
             config["device_name"] = remote_name
+            # Same repetitions as the other buttons of the remote.
+            for sibling in self._remote_buttons(device_id):
+                if sibling is config:
+                    continue
+                for key in (CONF_TX_REPEATS, CONF_TX_ESP_REPEATS):
+                    if key in sibling:
+                        config[key] = sibling[key]
+                    else:
+                        config.pop(key, None)
+                break
         else:
             config["device_id"] = target.split("|", 1)[1]
+            # A configured device has its own repetitions.
+            config.pop(CONF_TX_REPEATS, None)
+            config.pop(CONF_TX_ESP_REPEATS, None)
         self.options[OPT_BUTTONS][button_id] = config
         return target
 
@@ -2418,6 +2433,88 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             )
         return choices
 
+    def _tx_repeats_schema(self, source: Any) -> dict[Any, Any]:
+        """Optional per device repetitions (empty = general setting)."""
+        source = source if isinstance(source, dict) else {}
+        box = NumberSelector(
+            NumberSelectorConfig(min=1, max=20, step=1, mode=NumberSelectorMode.BOX)
+        )
+        return {
+            vol.Optional(
+                CONF_TX_REPEATS,
+                description={"suggested_value": source.get(CONF_TX_REPEATS)},
+            ): box,
+            vol.Optional(
+                CONF_TX_ESP_REPEATS,
+                description={"suggested_value": source.get(CONF_TX_ESP_REPEATS)},
+            ): box,
+        }
+
+    @staticmethod
+    def _set_tx_repeats(target: dict[str, Any], user_input: dict[str, Any]) -> None:
+        for key in (CONF_TX_REPEATS, CONF_TX_ESP_REPEATS):
+            value = user_input.get(key)
+            if value:
+                target[key] = max(1, int(value))
+            else:
+                target.pop(key, None)
+
+    def _remote_choices(self) -> dict[str, str]:
+        """Virtual remotes (devices created for command buttons)."""
+        remotes: dict[str, str] = {}
+        for button_id, cfg in self.options[OPT_BUTTONS].items():
+            if isinstance(cfg, dict) and cfg.get("device_name"):
+                device_id = cfg.get("device_id") or f"remote_{button_id}"
+                remotes[f"[remote] {device_id}"] = self._txt(
+                    f"{cfg['device_name']} (virtual remote)",
+                    f"{cfg['device_name']} (télécommande virtuelle)",
+                )
+        return remotes
+
+    def _remote_buttons(self, device_id: str) -> list[dict[str, Any]]:
+        return [
+            cfg
+            for button_id, cfg in self.options[OPT_BUTTONS].items()
+            if isinstance(cfg, dict)
+            and cfg.get("device_name")
+            and (cfg.get("device_id") or f"remote_{button_id}") == device_id
+        ]
+
+    async def async_step_edit_remote(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Rename a virtual remote and set its repetitions."""
+        device_id = self._temp_device_id or ""
+        buttons = self._remote_buttons(device_id)
+        if not buttons:
+            return await self.async_step_init()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            name = (user_input.get("name") or "").strip()
+            if not name:
+                errors["name"] = "missing_name"
+            else:
+                for cfg in buttons:
+                    cfg["device_name"] = name
+                    self._set_tx_repeats(cfg, user_input)
+                dev_reg = dr.async_get(self.hass)
+                if dev := dev_reg.async_get_device(identifiers={(DOMAIN, device_id)}):
+                    dev_reg.async_update_device(dev.id, name=name)
+                return self._save()
+
+        schema: dict[Any, Any] = {
+            vol.Required("name", default=buttons[0]["device_name"]): str
+        }
+        schema.update(self._tx_repeats_schema(buttons[0]))
+        return self.async_show_form(
+            step_id="edit_remote",
+            data_schema=vol.Schema(schema),
+            description_placeholders={
+                "buttons": ", ".join(cfg.get("name", "?") for cfg in buttons)
+            },
+            errors=errors,
+        )
+
     async def async_step_edit_button(
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.ConfigFlowResult:
@@ -2460,6 +2557,9 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                 )
             elif not errors:
                 new: dict[str, Any] = {"name": values["name"]}
+                for key in (CONF_TX_REPEATS, CONF_TX_ESP_REPEATS):
+                    if key in cfg:
+                        new[key] = cfg[key]
                 if esphome:
                     new |= {"transport": TRANSPORT_ESPHOME, "code": values["signal"]}
                 else:
@@ -2507,11 +2607,16 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.ConfigFlowResult:
         """Choose the device (or command button) to edit."""
-        choices = self._device_choices() | self._button_choices()
+        choices = (
+            self._device_choices() | self._remote_choices() | self._button_choices()
+        )
         if not choices:
             return self.async_abort(reason="no_configured_devices")
         if user_input is not None:
             selection = user_input["device_id"]
+            if selection.startswith("[remote] "):
+                self._temp_device_id = selection[9:]
+                return await self.async_step_edit_remote()
             if selection.startswith("[cmd] "):
                 self._edit_button = selection[6:]
                 return await self.async_step_edit_button()
@@ -2549,6 +2654,7 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             if not errors:
                 new_config = self._edited_config(key, config, user_input)
                 new_config["name"] = new_name
+                self._set_tx_repeats(new_config, user_input)
                 self.options[key][device_id] = with_aliases(new_config, new_aliases)
                 if new_name != name:
                     dev_reg = dr.async_get(self.hass)
@@ -2586,6 +2692,7 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             ),
         }
         schema.update(self._settings_schema(key, device_id, config))
+        schema.update(self._tx_repeats_schema(config))
 
         return self.async_show_form(
             step_id="edit_device",

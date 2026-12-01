@@ -41,6 +41,10 @@ CONF_ESPHOME_ACTION = "esphome_action"
 CONF_ESP_REPEATS = "esp_repeats"
 CONF_ESP_GAP = "esp_gap"
 DEFAULT_ESP_REPEATS = 6
+# Per device / virtual remote overrides of the two repetition settings
+# (stored in the device config, or in each button of a virtual remote).
+CONF_TX_REPEATS = "tx_repeats"
+CONF_TX_ESP_REPEATS = "tx_esp_repeats"
 DEFAULT_ESP_GAP = 7000  # µs
 ESPHOME_CODE_FIELD = "code"
 TRANSPORT_ESPHOME = "esphome"

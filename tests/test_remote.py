@@ -315,3 +315,83 @@ async def test_edit_and_remove_buttons(hass, mock_serial_connection):
     assert entry.options["buttons"] == {}
     assert _event_entity(hass) is None
     assert hass.states.async_entity_ids("button") == []
+
+
+async def test_repetitions_per_remote_and_device(hass, mock_serial_connection):
+    calls: list[ServiceCall] = []
+
+    async def _send_raw(call: ServiceCall) -> None:
+        calls.append(call)
+
+    hass.services.async_register("esphome", "rf433_esp8266_send_raw", _send_raw)
+    options = {
+        **REMOTE,
+        "switches": {"Kaku_50_1": "Lamp"},
+        "settings": {"esphome_action": ACTION, "repeats": 1, "esp_repeats": 6},
+    }
+    entry = await _setup(hass, options)
+    written = mock_serial_connection["writer"].written
+
+    # Virtual remote: 3 RFLink sends, 2 ESPHome frames
+    result = await _menu(hass, entry, "edit")
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"device_id": "[remote] remote_b1"}
+    )
+    assert result["step_id"] == "edit_remote"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {"name": "Séjour", "tx_repeats": 3, "tx_esp_repeats": 2},
+    )
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+    buttons = entry.options["buttons"]
+    assert {b["device_name"] for b in buttons.values()} == {"Séjour"}
+    assert all(b["tx_repeats"] == 3 for b in buttons.values())
+
+    from homeassistant.helpers import entity_registry as er
+
+    reg = er.async_get(hass)
+    lamp = reg.async_get_entity_id("button", DOMAIN, "rflink_button_b1")
+    fan = reg.async_get_entity_id("button", DOMAIN, "rflink_button_b3")
+    written.clear()
+    await hass.services.async_call(
+        "button", "press", {"entity_id": lamp}, blocking=True
+    )
+    assert written.count(b"10;Kaku;41;1;ON;\n") == 3
+    await hass.services.async_call("button", "press", {"entity_id": fan}, blocking=True)
+    code = calls[-1].data["code"].split(",")
+    assert len(code) == 2 * 11 + 1  # 2 frames (final space dropped) + pause
+
+    # A learned button joins the remote with the same repetitions
+    hub = entry.runtime_data.hub
+    result = await _menu(hass, entry, "remote")
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"device": "remote|remote_b1|Séjour"}
+    )
+    hub.handle_line("20;40;Kaku;ID=41;SWITCH=2;CMD=ON;")
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"action": "listen"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"name": "Lampe 2", "action": "save_finish"}
+    )
+    new = [b for b in entry.options["buttons"].values() if b["name"] == "Lampe 2"]
+    assert new[0]["tx_repeats"] == 3 and new[0]["tx_esp_repeats"] == 2
+
+    # Configured device: its own value, used by its entities
+    result = await _menu(hass, entry, "edit")
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"device_id": "[Switch] Kaku_50_1"}
+    )
+    assert result["step_id"] == "edit_device"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"name": "Lamp", "aliases": [], "tx_repeats": 4}
+    )
+    assert entry.options["switches"]["Kaku_50_1"]["tx_repeats"] == 4
+    await hass.async_block_till_done()
+    switch = reg.async_get_entity_id("switch", DOMAIN, "rflink_switch_Kaku_50_1")
+    written.clear()
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": switch}, blocking=True
+    )
+    assert written.count(b"10;Kaku;50;1;ON;\n") == 4

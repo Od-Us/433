@@ -17,7 +17,7 @@ from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN, UNIQUE_ID_PREFIXES, signal_update
-from .devices import device_aliases
+from .devices import device_aliases, transmit_repeats
 from .hub import RFLinkCommandError
 from .protocol import build_command, split_device_id
 
@@ -135,7 +135,10 @@ class RFLinkEntity(Entity):
     async def _async_send(self, protocol: str, *args: str | int) -> None:
         """Send a frame; raise a user visible error if it cannot be delivered."""
         try:
-            await self._hub.async_send_command(build_command(protocol, *args))
+            repeats, _ = transmit_repeats(self._entry.options, self._device_id)
+            await self._hub.async_send_command(
+                build_command(protocol, *args), repeats=repeats
+            )
         except RFLinkCommandError as err:
             raise HomeAssistantError(str(err)) from err
 

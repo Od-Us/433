@@ -17,6 +17,8 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from .const import (
+    CONF_TX_ESP_REPEATS,
+    CONF_TX_REPEATS,
     DEVICE_OPTION_KEYS,
     OPT_BINARY_SENSORS,
     OPT_EVENTS,
@@ -407,3 +409,31 @@ def valid_command(frame: str) -> bool:
         and all(parts[1:-1])
         and "\n" not in frame
     )
+
+
+def transmit_repeats(
+    options: Mapping[str, Any],
+    device_id: str,
+    button: Mapping[str, Any] | None = None,
+) -> tuple[int | None, int | None]:
+    """(RFLink sends, ESPHome frames) for a device; None = general setting.
+
+    A button of a virtual remote carries the values of its remote; a button
+    attached to a configured device, and the device's own entities, use the
+    values stored in the device config.
+    """
+    source: Mapping[str, Any] | None = None
+    if button and button.get("device_name"):
+        source = button
+    else:
+        for key in DEVICE_OPTION_KEYS:
+            config = options.get(key, {}).get(device_id)
+            if config is not None:
+                source = config if isinstance(config, Mapping) else None
+                break
+
+    def _value(name: str) -> int | None:
+        value = source.get(name) if source else None
+        return max(1, int(value)) if value else None
+
+    return _value(CONF_TX_REPEATS), _value(CONF_TX_ESP_REPEATS)

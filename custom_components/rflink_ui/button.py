@@ -32,6 +32,7 @@ from .const import (
     TRANSPORT_ESPHOME,
 )
 from .decoder import repeat_code
+from .devices import transmit_repeats
 from .entity import DeviceHandle, async_setup_dynamic_platform
 from .hub import RFLinkCommandError
 
@@ -74,6 +75,7 @@ class RFLinkCommandButton(ButtonEntity):
         self._command = str(config.get("command") or "").strip()
         self._code = str(config.get("code") or "").strip()
         self._attr_name = config.get("name") or self._command or button_id
+        self._button_id = button_id
         self._attr_unique_id = f"{BUTTON_UNIQUE_ID_PREFIX}{button_id}"
         if self._esphome:
             self._attr_icon = "mdi:access-point"
@@ -100,19 +102,29 @@ class RFLinkCommandButton(ButtonEntity):
 
     async def async_press(self) -> None:
         """Send the command."""
+        options = self._entry.options
+        button = options.get(OPT_BUTTONS, {}).get(self._button_id) or {}
+        repeats, esp_repeats = transmit_repeats(
+            options, button.get("device_id") or "", button
+        )
         if self._esphome:
             await async_send_esphome(
-                self.hass, self._entry.options.get(OPT_SETTINGS, {}), self._code
+                self.hass, options.get(OPT_SETTINGS, {}), self._code, esp_repeats
             )
             return
         try:
-            await self._entry.runtime_data.hub.async_send_command(self._command)
+            await self._entry.runtime_data.hub.async_send_command(
+                self._command, repeats=repeats
+            )
         except RFLinkCommandError as err:
             raise HomeAssistantError(str(err)) from err
 
 
 async def async_send_esphome(
-    hass: HomeAssistant, settings: Mapping[str, Any], code: str
+    hass: HomeAssistant,
+    settings: Mapping[str, Any],
+    code: str,
+    repeats: int | None = None,
 ) -> None:
     """Call the ESPHome action transmitting a raw code, repeated as configured."""
     action = settings.get(CONF_ESPHOME_ACTION)
@@ -127,7 +139,7 @@ async def async_send_esphome(
         )
     code = repeat_code(
         code,
-        int(settings.get(CONF_ESP_REPEATS, DEFAULT_ESP_REPEATS)),
+        repeats or int(settings.get(CONF_ESP_REPEATS, DEFAULT_ESP_REPEATS)),
         int(settings.get(CONF_ESP_GAP, DEFAULT_ESP_GAP)),
     )
     await hass.services.async_call(

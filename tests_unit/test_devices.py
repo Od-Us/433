@@ -256,3 +256,26 @@ def test_pulses_and_commands():
     assert not d.valid_command("10;Kaku;;1;ON;")
     assert not d.valid_command("20;01;OK;")
     assert not d.valid_command("10;Kaku;41;1;ON")
+
+
+def test_transmit_repeats():
+    options = {
+        "switches": {
+            "Kaku_41_1": {"name": "Lamp", "tx_repeats": 3},
+            "Kaku_42_1": "Other",
+        }
+    }
+    assert d.transmit_repeats(options, "Kaku_41_1") == (3, None)
+    assert d.transmit_repeats(options, "Kaku_42_1") == (None, None)
+    assert d.transmit_repeats(options, "unknown") == (None, None)
+    # Button of a configured device: the device values
+    button = {"name": "B", "command": "10;X;1;2;ON;", "device_id": "Kaku_41_1"}
+    assert d.transmit_repeats(options, "Kaku_41_1", button) == (3, None)
+    # Button of a virtual remote: its own values
+    remote = {
+        "name": "B",
+        "device_id": "remote_1",
+        "device_name": "Salon",
+        "tx_esp_repeats": 2,
+    }
+    assert d.transmit_repeats(options, "remote_1", remote) == (None, 2)
