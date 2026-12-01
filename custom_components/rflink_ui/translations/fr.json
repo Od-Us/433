@@ -402,6 +402,33 @@
       },
       "battery": {
         "name": "Batterie"
+      },
+      "rf_activity": {
+        "name": "Activité radio"
+      },
+      "rf_decoded": {
+        "name": "Signaux décodés"
+      },
+      "rf_known": {
+        "name": "Signaux de mes appareils"
+      },
+      "rf_other": {
+        "name": "Signaux d'autres appareils"
+      },
+      "rf_peak": {
+        "name": "Minute la plus chargée"
+      },
+      "rf_collision": {
+        "name": "Risque de collision"
+      },
+      "rf_saturation": {
+        "name": "Saturation radio",
+        "state": {
+          "low": "Faible",
+          "moderate": "Modérée",
+          "high": "Élevée",
+          "saturated": "Saturée"
+        }
       }
     },
     "event": {

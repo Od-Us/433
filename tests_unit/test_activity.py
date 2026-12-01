@@ -1,0 +1,68 @@
+"""Radio activity counters."""
+
+import importlib
+
+from conftest import PKG
+
+activity = importlib.import_module(f"{PKG}.activity")
+
+
+def test_rates_and_categories():
+    act = activity.RFActivity()
+    act.started = 0.0
+    now = 3600.0
+    for i in range(120):  # 2 decoded signals per minute over the hour
+        act.record(activity.DECODED, i * 30.0)
+    for i in range(30):
+        act.record(activity.KNOWN, i * 120.0)
+    for i in range(10):
+        act.record(activity.RAW, 1000.0 + i)  # a burst
+    summary = act.summary(now)
+    assert summary["decoded"] == 120
+    assert summary["known"] == 30
+    assert summary["other"] == 90
+    assert summary["raw"] == 10
+    assert summary["total"] == 130
+    assert summary["peak_per_minute"] == 12  # 10 raw + 2 decoded in one minute
+    assert 0 < summary["collision"] < summary["peak_collision"]
+    assert summary["airtime_measured"] is False
+
+
+def test_old_events_leave_the_window():
+    act = activity.RFActivity()
+    act.started = 0.0
+    act.record(activity.DECODED, 10.0)
+    assert act.summary(3000.0)["decoded"] == 1
+    assert act.summary(7300.0)["decoded"] == 0
+
+
+def test_rate_extrapolated_before_a_full_hour():
+    act = activity.RFActivity()
+    act.started = 0.0
+    for i in range(10):
+        act.record(activity.DECODED, i * 60.0)
+    summary = act.summary(600.0)  # 10 signals in 10 minutes
+    assert summary["decoded"] == 60 and summary["window_minutes"] == 10
+
+
+def test_measured_airtime_and_levels():
+    act = activity.RFActivity()
+    act.record_airtime([300, 900] * 20 + [300, 9000])  # 24.3 ms + final gap
+    airtime, measured = act.airtime()
+    assert measured and 0.024 < airtime < 0.025
+    quiet = {"collision": 0.2, "peak_collision": 0.5}
+    busy = {"collision": 8.0, "peak_collision": 12.0}
+    assert activity.saturation_level(quiet) == "low"
+    assert activity.saturation_level(busy) == "high"
+    assert activity.saturation_level({"collision": 30, "peak_collision": 60}) == (
+        "saturated"
+    )
+
+
+def test_collision_model():
+    # 360 signals/h of 150 ms: P = 1 - exp(-2 * 0.1 * 0.15) = 2.96 %
+    act = activity.RFActivity()
+    act.started = 0.0
+    for i in range(360):
+        act.record(activity.DECODED, i * 10.0)
+    assert act.summary(3600.0)["collision"] == 2.96

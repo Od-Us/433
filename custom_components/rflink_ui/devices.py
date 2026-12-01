@@ -21,6 +21,7 @@ from .const import (
     CONF_TX_REPEATS,
     DEVICE_OPTION_KEYS,
     OPT_BINARY_SENSORS,
+    OPT_BUTTONS,
     OPT_EVENTS,
     OPT_SENSORS,
 )
@@ -437,3 +438,28 @@ def transmit_repeats(
         return max(1, int(value)) if value else None
 
     return _value(CONF_TX_REPEATS), _value(CONF_TX_ESP_REPEATS)
+
+
+def known_signal(
+    options: Mapping[str, Any],
+    device_ids: Iterable[str | None],
+    command: str | None,
+) -> bool:
+    """True if a received frame belongs to a device configured here.
+
+    ``device_ids``: the ids under which the frame can be addressed (main id,
+    alternative id, whole remote id); ``command``: the equivalent gateway
+    command, matched against the learned buttons.
+    """
+    index = id_index(options)
+    if any(i and i in index for i in device_ids):
+        return True
+    if command:
+        wanted = command.strip().upper()
+        for cfg in options.get(OPT_BUTTONS, {}).values():
+            if (
+                isinstance(cfg, Mapping)
+                and str(cfg.get("command") or "").strip().upper() == wanted
+            ):
+                return True
+    return False

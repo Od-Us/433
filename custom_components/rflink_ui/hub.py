@@ -28,6 +28,8 @@ from collections import OrderedDict, deque
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from .activity import DECODED, RAW, RFActivity
+from .devices import pulse_values
 from .protocol import (
     KIND_BANNER,
     KIND_DEVICE,
@@ -85,6 +87,7 @@ class RFLinkHub:
         self.port = port
         self.baudrate = baudrate
         self.repeats = max(1, int(repeats))
+        self.activity = RFActivity()
         self.ack_timeout = ack_timeout
         self.keepalive_interval = keepalive_interval
         self.reconnect_delay = reconnect_delay
@@ -303,6 +306,11 @@ class RFLinkHub:
         if packet is None:
             return None
         self.last_received = now
+        if packet.kind == KIND_DEVICE:
+            self.activity.record(DECODED, now)
+        elif pulses := pulse_values(packet.fields):
+            self.activity.record(RAW, now)
+            self.activity.record_airtime(pulses)
 
         if packet.kind == KIND_RESPONSE:
             if self._pending is not None and not self._pending.done():

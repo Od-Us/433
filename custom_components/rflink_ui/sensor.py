@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 
 from homeassistant.components.sensor import (
     RestoreSensor,
     SensorDeviceClass,
+    SensorEntity,
     SensorStateClass,
 )
 from homeassistant.const import (
@@ -32,11 +34,14 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.restore_state import async_get as async_get_restore_data
 
 from . import RFLinkConfigEntry
+from .activity import saturation_level
 from .const import (
     DOMAIN,
     OPT_SENSORS,
@@ -180,6 +185,107 @@ async def async_setup_entry(
         hass, entry, async_add_entities, OPT_SENSORS, factory
     )
     setup["initial"] = False
+    _setup_activity_sensors(hass, entry, async_add_entities)
+
+
+# --------------------------------------------------------- radio activity
+
+ACTIVITY_UNIT = "/h"
+# key, summary field, unit, icon
+ACTIVITY_SENSORS: tuple[tuple[str, str, str | None, str], ...] = (
+    ("rf_activity", "total", ACTIVITY_UNIT, "mdi:radio-tower"),
+    ("rf_decoded", "decoded", ACTIVITY_UNIT, "mdi:text-recognition"),
+    ("rf_known", "known", ACTIVITY_UNIT, "mdi:home-import-outline"),
+    ("rf_other", "other", ACTIVITY_UNIT, "mdi:home-export-outline"),
+    ("rf_peak", "peak_per_minute", "/min", "mdi:chart-bell-curve"),
+    ("rf_collision", "collision", PERCENTAGE, "mdi:car-brake-alert"),
+    ("rf_saturation", "saturation", None, "mdi:signal-cellular-3"),
+)
+ACTIVITY_INTERVAL = timedelta(seconds=60)
+
+
+def _setup_activity_sensors(
+    hass: HomeAssistant,
+    entry: RFLinkConfigEntry,
+    async_add_entities: AddEntitiesCallback,
+) -> None:
+    """Radio activity sensors of the gateway device, refreshed every minute."""
+    entities = [
+        RFActivitySensor(entry, key, field, unit, icon)
+        for key, field, unit, icon in ACTIVITY_SENSORS
+    ]
+    async_add_entities(entities)
+
+    @callback
+    def _refresh(_now: Any = None) -> None:
+        summary = activity_summary(entry)
+        for entity in entities:
+            if entity.hass is not None:
+                entity.update_from(summary)
+
+    entry.async_on_unload(async_track_time_interval(hass, _refresh, ACTIVITY_INTERVAL))
+
+
+def activity_summary(entry: RFLinkConfigEntry) -> dict[str, Any]:
+    hub = entry.runtime_data.hub
+    summary: dict[str, Any] = hub.activity.summary()
+    summary["saturation"] = saturation_level(summary)
+    summary["debug"] = hub.debug_mode is not None
+    return summary
+
+
+class RFActivitySensor(SensorEntity):
+    """Radio activity seen by the gateway (sliding hour)."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+
+    def __init__(
+        self,
+        entry: RFLinkConfigEntry,
+        key: str,
+        field: str,
+        unit: str | None,
+        icon: str,
+    ) -> None:
+        self._entry = entry
+        self._field = field
+        self._attr_translation_key = key
+        self._attr_unique_id = f"rflink_{key}_{entry.entry_id}"
+        self._attr_icon = icon
+        self._attr_native_unit_of_measurement = unit
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, entry.entry_id)})
+        if field == "saturation":
+            self._attr_device_class = SensorDeviceClass.ENUM
+            self._attr_options = ["low", "moderate", "high", "saturated"]
+        else:
+            self._attr_state_class = SensorStateClass.MEASUREMENT
+            if field == "collision":
+                self._attr_suggested_display_precision = 1
+
+    async def async_added_to_hass(self) -> None:
+        self.update_from(activity_summary(self._entry))
+
+    @callback
+    def update_from(self, summary: dict[str, Any]) -> None:
+        self._attr_native_value = summary[self._field]
+        attributes: dict[str, Any] = {"window_minutes": summary["window_minutes"]}
+        if self._field == "total":
+            attributes |= {
+                "decoded": summary["decoded"],
+                "undecoded": summary["raw"],
+                # Undecoded signals are only reported in raw pulse mode.
+                "undecoded_counted": summary["debug"],
+            }
+        if self._field in ("collision", "saturation"):
+            attributes |= {
+                "channel_occupancy": summary["occupancy"],
+                "busiest_minute_collision": summary["peak_collision"],
+                "signal_duration_ms": summary["airtime_ms"],
+                "signal_duration_measured": summary["airtime_measured"],
+            }
+        self._attr_extra_state_attributes = attributes
+        self.async_write_ha_state()
 
 
 class SensorDeviceManager:
