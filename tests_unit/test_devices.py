@@ -279,3 +279,24 @@ def test_transmit_repeats():
         "tx_esp_repeats": 2,
     }
     assert d.transmit_repeats(options, "remote_1", remote) == (None, 2)
+
+
+def test_known_owners():
+    options = {
+        "sensors": {"Oregon_0A4C": {"name": "Salon", "aliases": ["Oregon_0B11"]}},
+        "switches": {"Kaku_41_1": "Lamp"},
+        "buttons": {
+            "b1": {
+                "name": "Up",
+                "command": "10;EV1527;0abcd;1;ON;",
+                "device_id": "fan",
+            },
+            "b2": {"name": "Solo", "command": "10;EV1527;0abcd;2;ON;"},
+        },
+    }
+    assert d.known_owners(options, ["Oregon_0B11"], None) == {"Oregon_0A4C"}
+    assert d.known_owners(options, ["Kaku_41_1", "Kaku_41"], None) == {"Kaku_41_1"}
+    assert d.known_owners(options, ["X_1"], "10;ev1527;0abcd;1;on;") == {"fan"}
+    assert d.known_owners(options, ["X_1"], "10;EV1527;0abcd;2;ON;") == {"remote_b2"}
+    assert d.known_owners(options, ["X_1"], None) == set()
+    assert d.known_signal(options, ["Kaku_41_1"], None)

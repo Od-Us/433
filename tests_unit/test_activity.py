@@ -110,3 +110,20 @@ def test_talkers_memory_bound():
     for i in range(activity.MAX_SOURCES + 20):
         act.record_unknown(f"Id_{i}", "P", None, float(i))
     assert act.talkers(1000.0, limit=1)[0] == activity.MAX_SOURCES
+
+
+def test_device_stats():
+    act = activity.RFActivity()
+    act.started = 0.0
+    for i in range(60):  # every minute
+        act.record(activity.DECODED, i * 60.0)
+        act.record_device("Oregon_0A4C", i * 60.0)
+    stats = act.device_stats("Oregon_0A4C", 3600.0)
+    assert stats["per_hour"] == 60 and stats["count"] == 60
+    assert stats["level"] == "moderate"
+    assert stats["share"] == 100.0
+    assert stats["last_seen"] == 3540.0
+    silent = act.device_stats("Oregon_0A4C", 9000.0)
+    assert silent["per_hour"] == 0 and silent["level"] == "silent"
+    assert silent["last_seen"] == 3540.0  # kept after the window
+    assert act.device_stats("Never_1", 100.0)["last_seen"] is None

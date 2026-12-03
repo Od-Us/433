@@ -83,3 +83,52 @@ async def test_activity_sensors(hass, mock_serial_connection):
         result["flow_id"], {"close": True}
     )
     assert result["type"] == "menu"
+
+
+async def test_device_activity_sensor(hass, mock_serial_connection):
+    from datetime import timedelta
+
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={"port": "COM1"},
+        options={"switches": {"Kaku_41_1": "Lamp", "Kaku_42_1": "Other"}},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    hub = entry.runtime_data.hub
+    reg = er.async_get(hass)
+
+    def entity(device_id):
+        return reg.async_get_entity_id(
+            "sensor", DOMAIN, f"rflink_device_activity_{entry.entry_id}_{device_id}"
+        )
+
+    assert entity("Kaku_41_1") is not None
+    assert entity("Kaku_42_1") is not None
+    for _ in range(3):
+        hub.handle_line("20;10;Kaku;ID=41;SWITCH=1;CMD=ON;")
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=61))
+    await hass.async_block_till_done()
+    state = hass.states.get(entity("Kaku_41_1"))
+    assert int(state.state) > 0
+    assert state.attributes["count"] == 3
+    assert state.attributes["last_seen"] is not None
+    other = hass.states.get(entity("Kaku_42_1"))
+    assert int(other.state) == 0 and other.attributes["level"] == "silent"
+    # Same device as the switch
+    switch_device = reg.async_get(
+        reg.async_get_entity_id("switch", DOMAIN, "rflink_switch_Kaku_41_1")
+    ).device_id
+    assert reg.async_get(entity("Kaku_41_1")).device_id == switch_device
+
+    # Removing the device removes its activity sensor
+    hass.config_entries.async_update_entry(
+        entry, options={"switches": {"Kaku_41_1": "Lamp"}}
+    )
+    await hass.async_block_till_done()
+    assert entity("Kaku_42_1") is None
+    assert entity("Kaku_41_1") is not None

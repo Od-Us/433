@@ -440,26 +440,33 @@ def transmit_repeats(
     return _value(CONF_TX_REPEATS), _value(CONF_TX_ESP_REPEATS)
 
 
+def known_owners(
+    options: Mapping[str, Any],
+    device_ids: Iterable[str | None],
+    command: str | None,
+) -> set[str]:
+    """Configured devices a received frame belongs to (their primary ids).
+
+    A frame matching a learned button counts for the device holding the
+    button (configured device or virtual remote).
+    """
+    index = id_index(options)
+    owners = {index[i][1] for i in device_ids if i and i in index}
+    if command:
+        wanted = command.strip().upper()
+        for button_id, cfg in options.get(OPT_BUTTONS, {}).items():
+            if (
+                isinstance(cfg, Mapping)
+                and str(cfg.get("command") or "").strip().upper() == wanted
+            ):
+                owners.add(str(cfg.get("device_id") or f"remote_{button_id}"))
+    return owners
+
+
 def known_signal(
     options: Mapping[str, Any],
     device_ids: Iterable[str | None],
     command: str | None,
 ) -> bool:
-    """True if a received frame belongs to a device configured here.
-
-    ``device_ids``: the ids under which the frame can be addressed (main id,
-    alternative id, whole remote id); ``command``: the equivalent gateway
-    command, matched against the learned buttons.
-    """
-    index = id_index(options)
-    if any(i and i in index for i in device_ids):
-        return True
-    if command:
-        wanted = command.strip().upper()
-        for cfg in options.get(OPT_BUTTONS, {}).values():
-            if (
-                isinstance(cfg, Mapping)
-                and str(cfg.get("command") or "").strip().upper() == wanted
-            ):
-                return True
-    return False
+    """True if a received frame belongs to a device configured here."""
+    return bool(known_owners(options, device_ids, command))

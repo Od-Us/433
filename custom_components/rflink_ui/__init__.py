@@ -54,7 +54,7 @@ from .const import (
     signal_remote,
     signal_update,
 )
-from .devices import command_from_packet, known_signal
+from .devices import command_from_packet, known_owners
 from .hub import RFLinkHub
 from .protocol import SENSOR_FIELDS, Packet
 
@@ -197,16 +197,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: RFLinkConfigEntry) -> bo
         command = command_from_packet(packet.protocol, packet.fields)
         if command:
             async_dispatcher_send(hass, signal_command_rx(entry_id), command)
-        if known_signal(
+        activity = entry.runtime_data.hub.activity
+        if owners := known_owners(
             entry.options,
             (packet.device_id, packet.alias_id, packet.remote_id),
             command,
         ):
-            entry.runtime_data.hub.activity.record(KNOWN)
+            activity.record(KNOWN)
+            for owner in owners:
+                activity.record_device(owner)
         elif source := packet.remote_id or packet.device_id:
-            entry.runtime_data.hub.activity.record_unknown(
-                source, packet.protocol, packet.device_type
-            )
+            activity.record_unknown(source, packet.protocol, packet.device_type)
         hass.bus.async_fire(
             EVENT_RECEIVED,
             {

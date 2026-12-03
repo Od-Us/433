@@ -44,9 +44,12 @@ from homeassistant.util import dt as dt_util
 from . import RFLinkConfigEntry
 from .activity import saturation_level
 from .const import (
+    DEVICE_OPTION_KEYS,
     DOMAIN,
+    OPT_BUTTONS,
     OPT_SENSORS,
     SENSOR_UNIQUE_ID_PREFIX,
+    TRANSPORT_ESPHOME,
     device_config_name,
     signal_update,
 )
@@ -186,7 +189,7 @@ async def async_setup_entry(
         hass, entry, async_add_entities, OPT_SENSORS, factory
     )
     setup["initial"] = False
-    _setup_activity_sensors(hass, entry, async_add_entities)
+    await _setup_activity_sensors(hass, entry, async_add_entities)
 
 
 # --------------------------------------------------------- radio activity
@@ -208,17 +211,45 @@ TOP_TALKERS = 10
 ACTIVITY_INTERVAL = timedelta(seconds=60)
 
 
-def _setup_activity_sensors(
+async def _setup_activity_sensors(
     hass: HomeAssistant,
     entry: RFLinkConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Radio activity sensors of the gateway device, refreshed every minute."""
+    """Radio activity sensors of the gateway and of each configured device,
+    refreshed every minute."""
     entities = [
         RFActivitySensor(entry, key, field, unit, icon)
         for key, field, unit, icon in ACTIVITY_SENSORS
     ]
     async_add_entities(entities)
+    per_device: dict[str, DeviceActivitySensor] = {}
+    ent_reg = er.async_get(hass)
+    prefix = f"{DEVICE_ACTIVITY_PREFIX}{entry.entry_id}_"
+
+    async def _sync() -> None:
+        wanted = activity_devices(entry.options)
+        for device_id in list(per_device):
+            if device_id not in wanted:
+                entity = per_device.pop(device_id)
+                if entity.hass is not None:
+                    await entity.async_remove(force_remove=True)
+        for reg in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
+            unique_id = reg.unique_id or ""
+            if unique_id.startswith(prefix) and unique_id[len(prefix) :] not in wanted:
+                ent_reg.async_remove(reg.entity_id)
+        new = [
+            DeviceActivitySensor(entry, device_id, item)
+            for device_id, item in wanted.items()
+            if device_id not in per_device
+        ]
+        for entity in new:
+            per_device[entity.device_id] = entity
+        if new:
+            async_add_entities(new)
+
+    await _sync()
+    entry.runtime_data.platform_syncs.append(_sync)
 
     @callback
     def _refresh(_now: Any = None) -> None:
@@ -226,8 +257,89 @@ def _setup_activity_sensors(
         for entity in entities:
             if entity.hass is not None:
                 entity.update_from(summary)
+        for device_entity in per_device.values():
+            if device_entity.hass is not None:
+                device_entity.refresh()
 
     entry.async_on_unload(async_track_time_interval(hass, _refresh, ACTIVITY_INTERVAL))
+
+
+DEVICE_ACTIVITY_PREFIX = "rflink_device_activity_"
+
+
+def activity_devices(options: Any) -> dict[str, dict[str, Any]]:
+    """Devices whose received frames are counted: configured devices and
+    the virtual remotes holding RFLink command buttons."""
+    out: dict[str, dict[str, Any]] = {}
+    for key in DEVICE_OPTION_KEYS:
+        for device_id, config in options.get(key, {}).items():
+            out[device_id] = {
+                "name": device_config_name(config, device_id),
+                "virtual": False,
+            }
+    for button_id, cfg in options.get(OPT_BUTTONS, {}).items():
+        if (
+            not isinstance(cfg, dict)
+            or cfg.get("transport") == TRANSPORT_ESPHOME
+            or not cfg.get("command")
+        ):
+            continue
+        device_id = str(cfg.get("device_id") or f"remote_{button_id}")
+        item = out.setdefault(device_id, {"name": None, "virtual": True})
+        if cfg.get("device_name"):
+            item["name"] = cfg["device_name"]
+    return out
+
+
+class DeviceActivitySensor(SensorEntity):
+    """Frames received per hour from one of our devices (sliding hour)."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_translation_key = "device_activity"
+    _attr_icon = "mdi:radio-tower"
+    _attr_native_unit_of_measurement = ACTIVITY_UNIT
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(
+        self, entry: RFLinkConfigEntry, device_id: str, item: dict[str, Any]
+    ) -> None:
+        self._entry = entry
+        self.device_id = device_id
+        self._attr_unique_id = f"{DEVICE_ACTIVITY_PREFIX}{entry.entry_id}_{device_id}"
+        if item.get("name"):
+            info = DeviceInfo(
+                identifiers={(DOMAIN, device_id)},
+                name=item["name"],
+                manufacturer="RFLink",
+                via_device=(DOMAIN, entry.entry_id),
+            )
+            if item.get("virtual"):
+                info["model"] = "Virtual remote"
+            self._attr_device_info = info
+        else:
+            self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, device_id)})
+
+    async def async_added_to_hass(self) -> None:
+        self.refresh()
+
+    @callback
+    def refresh(self) -> None:
+        stats = self._entry.runtime_data.hub.activity.device_stats(self.device_id)
+        self._attr_native_value = stats["per_hour"]
+        last = stats["last_seen"]
+        self._attr_extra_state_attributes = {
+            "count": stats["count"],
+            "level": stats["level"],
+            "share": stats["share"],
+            "last_seen": (
+                dt_util.utc_from_timestamp(float(last)).isoformat(timespec="seconds")
+                if last
+                else None
+            ),
+            "window_minutes": stats["window_minutes"],
+        }
+        self.async_write_ha_state()
 
 
 def activity_summary(entry: RFLinkConfigEntry) -> dict[str, Any]:

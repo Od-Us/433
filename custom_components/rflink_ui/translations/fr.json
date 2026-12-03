@@ -443,6 +443,9 @@
       },
       "rf_top_talker": {
         "name": "Émetteur inconnu le plus actif"
+      },
+      "device_activity": {
+        "name": "Activité radio"
       }
     },
     "event": {

@@ -58,6 +58,41 @@ class RFActivity:
         # Decoded emitters not configured in the integration (neighbours).
         self._sources: dict[str, deque[float]] = {}
         self._source_info: dict[str, dict[str, str | None]] = {}
+        # Frames of our own devices, by device (primary id).
+        self._devices: dict[str, deque[float]] = {}
+        self._device_last: dict[str, float] = {}
+
+    def record_device(self, device: str, ts: float | None = None) -> None:
+        """A decoded frame of one of our configured devices."""
+        ts = time.time() if ts is None else ts
+        events = self._devices.get(device)
+        if events is None:
+            events = self._devices[device] = deque(maxlen=MAX_SOURCE_EVENTS)
+        events.append(ts)
+        self._device_last[device] = ts
+
+    def device_stats(
+        self, device: str, now: float | None = None
+    ) -> dict[str, str | float | int | None]:
+        """Activity of one of our devices over the window (rate per hour)."""
+        now = time.time() if now is None else now
+        since = now - self.window
+        events = self._devices.get(device)
+        if events is not None:
+            while events and events[0] < since:
+                events.popleft()
+        count = len(events) if events else 0
+        elapsed = max(60.0, min(self.window, now - self.started))
+        rate = round(count * 3600.0 / elapsed)
+        total = self._count(DECODED, since) + self._count(RAW, since)
+        return {
+            "count": count,
+            "per_hour": rate,
+            "share": round(100 * count / total, 1) if total else 0.0,
+            "level": talker_level(rate) if count else "silent",
+            "last_seen": self._device_last.get(device),
+            "window_minutes": round(elapsed / 60),
+        }
 
     def record_unknown(
         self,
