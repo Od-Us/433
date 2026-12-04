@@ -45,6 +45,11 @@ DEFAULT_ESP_REPEATS = 6
 # (stored in the device config, or in each button of a virtual remote).
 CONF_TX_REPEATS = "tx_repeats"
 CONF_TX_ESP_REPEATS = "tx_esp_repeats"
+# Transmitter of a device / button: RFLink gateway (default) or ESPHome.
+CONF_TX_VIA = "tx_via"
+TX_RFLINK = "rflink"
+# Device types sending commands (the others only receive).
+TX_KEYS = (OPT_SWITCHES, OPT_LIGHTS, OPT_COVERS)
 DEFAULT_ESP_GAP = 7000  # µs
 ESPHOME_CODE_FIELD = "code"
 TRANSPORT_ESPHOME = "esphome"

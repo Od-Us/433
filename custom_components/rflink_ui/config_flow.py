@@ -54,6 +54,7 @@ from .const import (
     CONF_REPEATS,
     CONF_TX_ESP_REPEATS,
     CONF_TX_REPEATS,
+    CONF_TX_VIA,
     DEFAULT_ALERT_AFTER,
     DEFAULT_ESP_GAP,
     DEFAULT_ESP_REPEATS,
@@ -71,6 +72,8 @@ from .const import (
     OPT_SWITCHES,
     SENSOR_UNIQUE_ID_PREFIX,
     TRANSPORT_ESPHOME,
+    TX_KEYS,
+    TX_RFLINK,
     UNIQUE_ID_PREFIXES,
     device_config_name,
 )
@@ -108,8 +111,10 @@ from .devices import (
     valid_command,
     with_aliases,
 )
+from .encoder import can_send_by_esphome, result_command
 from .hub import RFLinkCommandError
 from .protocol import SENSOR_FIELDS, TYPE_COVER, TYPE_SENSOR, TYPE_SWITCH
+from .transmit import async_send_command
 
 ENTER_MANUALLY = "Enter manually"
 
@@ -330,6 +335,80 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
         self._esp_code = ""
         self._esp_name = ""
         self._esp_source = ""
+        # RFLink command equivalent to the ESPHome code (decoded EV1527).
+        self._esp_command: str | None = None
+        # Transmitter chosen for the device being created.
+        self._temp_tx_via = TX_RFLINK
+
+    # ------------------------------------------------------- transmitter
+
+    def _via_choices(self, command: str | None, code: str | None) -> dict[str, str]:
+        """Transmitters able to send a signal (RFLink command / ESPHome code)."""
+        choices: dict[str, str] = {}
+        if command:
+            choices[TX_RFLINK] = self._txt("RFLink gateway", "Passerelle RFLink")
+        if code or can_send_by_esphome(command):
+            choices[TRANSPORT_ESPHOME] = self._txt(
+                "ESPHome transmitter (ESP)", "Émetteur ESPHome (ESP)"
+            )
+        return choices
+
+    def _via_field(
+        self, choices: dict[str, str], default: str | None = None
+    ) -> dict[Any, Any]:
+        """Optional "Transmit with" field, shown when there is a choice."""
+        if len(choices) < 2:
+            return {}
+        if default not in choices:
+            default = next(iter(choices))
+        return {vol.Required(CONF_TX_VIA, default=default): vol.In(choices)}
+
+    def _via_error(self, via: str, command: str | None, code: str | None) -> str | None:
+        """Error key if the signal cannot be sent with ``via``."""
+        if via == TRANSPORT_ESPHOME:
+            if not self._esphome_action():
+                return "esp_not_configured"
+            if not code and not can_send_by_esphome(command):
+                return "esp_not_encodable"
+        elif not command:
+            return "rflink_not_possible"
+        return None
+
+    @staticmethod
+    def _signal_config(command: str | None, code: str | None, via: str) -> dict:
+        """Button keys storing a signal and its transmitter."""
+        if via == TRANSPORT_ESPHOME:
+            if code:
+                config: dict[str, Any] = {"transport": TRANSPORT_ESPHOME, "code": code}
+                if command:  # presses of the real remote stay recognised
+                    config["command"] = command
+                return config
+            return {"command": command, CONF_TX_VIA: TRANSPORT_ESPHOME}
+        return {"command": command}
+
+    def _tx_choices_static(self) -> dict[str, str]:
+        return {
+            TX_RFLINK: self._txt("RFLink gateway", "Passerelle RFLink"),
+            TRANSPORT_ESPHOME: self._txt(
+                "ESPHome transmitter (ESP, EV1527 only)",
+                "Émetteur ESPHome (ESP, EV1527 uniquement)",
+            ),
+        }
+
+    def _with_tx_via(self, config: Any) -> Any:
+        """Device config carrying the transmitter chosen at creation."""
+        if self._temp_tx_via != TRANSPORT_ESPHOME:
+            return config
+        new = dict(config) if isinstance(config, dict) else {"name": config}
+        new[CONF_TX_VIA] = TRANSPORT_ESPHOME
+        return new
+
+    def _device_command(self, device_id: str) -> str | None:
+        """Sample command of a ``Protocol_ID_Switch`` device (for the checks)."""
+        parts = device_id.split("_")
+        if len(parts) != 3:
+            return None
+        return f"10;{parts[0]};{parts[1]};{parts[2]};ON;"
 
     def _load_options(self) -> None:
         if self.options:
@@ -646,6 +725,7 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             if user_input.get("action") == "esp_raw":
                 pulses = pulse_values((self._selected or {}).get("fields") or {})
                 self._esp_code = esphome_code(raw_capture_frame(pulses))
+                self._esp_command = None
                 self._esp_name = ""
                 self._esp_source = self._txt("raw capture", "capture brute")
                 return await self.async_step_esp_button()
@@ -746,6 +826,7 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             if user_input.get("action") == "esp_decoded" and self._decode_best:
                 best = self._decode_best
                 self._esp_code = esphome_code(encode_result(best))
+                self._esp_command = result_command(best)
                 self._esp_name = (
                     self._txt(
                         best.details.get("name_en", ""), best.details.get("name_fr", "")
@@ -1326,6 +1407,8 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
         choices = self._command_devices()
         result_text = ""
         values = {"name": self._esp_name, "device": "new", "device_name": ""}
+        via_choices = self._via_choices(self._esp_command, self._esp_code)
+        via = TRANSPORT_ESPHOME
 
         if user_input is not None:
             values = {
@@ -1333,14 +1416,13 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                 "device": user_input.get("device", "new"),
                 "device_name": (user_input.get("device_name") or "").strip(),
             }
-            if user_input.get("test"):
-                try:
-                    await async_send_esphome(
-                        self.hass, self.options[OPT_SETTINGS], self._esp_code
-                    )
-                except HomeAssistantError as err:
-                    result_text = f"❌ {err}"
-                else:
+            via = user_input.get(CONF_TX_VIA, via)
+            signal = self._signal_config(self._esp_command, self._esp_code, via)
+            if via != TRANSPORT_ESPHOME and not self._esp_command:
+                errors[CONF_TX_VIA] = "rflink_not_possible"
+            elif user_input.get("test"):
+                result_text = await self._async_remote_test(signal)
+                if result_text.startswith("✅"):
                     result_text = self._txt(
                         "✅ Sent. Did the device react? Submit again without "
                         "*Test* to create the button.",
@@ -1354,11 +1436,7 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                     errors["device_name"] = "missing_name"
                 if not errors:
                     button_id = uuid.uuid4().hex[:10]
-                    config: dict[str, Any] = {
-                        "name": values["name"],
-                        "transport": TRANSPORT_ESPHOME,
-                        "code": self._esp_code,
-                    }
+                    config: dict[str, Any] = {"name": values["name"]} | signal
                     self._attach_button(
                         button_id, config, values["device"], values["device_name"]
                     )
@@ -1377,6 +1455,7 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                     vol.Required(
                         "name", description={"suggested_value": values["name"]}
                     ): str,
+                    **self._via_field(via_choices, via),
                     vol.Required("device", default=values["device"]): vol.In(choices),
                     vol.Optional(
                         "device_name",
@@ -1533,6 +1612,7 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             return {
                 "transport": "rflink",
                 "command": command,
+                "code": None,
                 "label": f"{device_id} {cmd}".strip(),
                 "name": cmd.capitalize() if cmd else device_id,
                 "repeats": commands[command],
@@ -1547,7 +1627,8 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                     best = result
         if best is None or best.confidence < 0.5:
             return "nothing_received"
-        if not self._esphome_action():
+        command = result_command(best)
+        if not self._esphome_action() and not command:
             return "esp_needed"
         name = (
             self._txt(best.details.get("name_en", ""), best.details.get("name_fr", ""))
@@ -1555,9 +1636,11 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             or f"0x{best.hex}"
         )
         ident = best.details.get("id20") or best.details.get("ev1527_id") or ""
+        has_esp = bool(self._esphome_action())
         return {
-            "transport": TRANSPORT_ESPHOME,
-            "code": esphome_code(encode_result(best)),
+            "transport": TRANSPORT_ESPHOME if has_esp else TX_RFLINK,
+            "code": esphome_code(encode_result(best)) if has_esp else None,
+            "command": command,
             "label": f"{len(best.bits)} bits 0x{best.hex}"
             + (f" (ID {ident})" if ident else ""),
             "name": name,
@@ -1644,22 +1727,29 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
         errors: dict[str, str] = {}
         result_text = ""
         name = capture.get("name", "")
+        via_choices = self._via_choices(capture.get("command"), capture.get("code"))
+        via = capture.get("via") or capture.get("transport", TX_RFLINK)
         if user_input is not None:
             name = (user_input.get("name") or "").strip()
             action = user_input.get("action", "save_next")
+            via = user_input.get(CONF_TX_VIA, via)
+            capture["via"] = via
+            signal = self._signal_config(
+                capture.get("command"), capture.get("code"), via
+            )
             if action == "retry":
                 return await self.async_step_remote_listen()
-            if action == "test":
-                result_text = await self._async_remote_test(capture)
+            if error := self._via_error(
+                via, capture.get("command"), capture.get("code")
+            ):
+                errors[CONF_TX_VIA] = error
+            elif action == "test":
+                result_text = await self._async_remote_test(signal)
             elif not name:
                 errors["name"] = "missing_name"
             else:
                 button_id = uuid.uuid4().hex[:10]
-                config: dict[str, Any] = {"name": name}
-                if capture["transport"] == TRANSPORT_ESPHOME:
-                    config |= {"transport": TRANSPORT_ESPHOME, "code": capture["code"]}
-                else:
-                    config["command"] = capture["command"]
+                config: dict[str, Any] = {"name": name} | signal
                 self._remote_target = self._attach_button(
                     button_id, config, self._remote_target, self._remote_device_name
                 )
@@ -1678,14 +1768,20 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             if cfg.get("command") == capture.get("command")
             and cfg.get("code") == capture.get("code")
         ]
-        via = (
-            self._txt("ESPHome transmitter", "émetteur ESPHome")
-            if capture.get("transport") == TRANSPORT_ESPHOME
-            else self._txt(
-                f"RFLink, command `{capture.get('command')}`",
-                f"RFLink, commande `{capture.get('command')}`",
+        via_text = (
+            self._txt(
+                f"RFLink command `{capture.get('command')}`",
+                f"commande RFLink `{capture.get('command')}`",
             )
+            if capture.get("command")
+            else self._txt("raw ESPHome code", "code brut ESPHome")
         )
+        if len(via_choices) > 1:
+            via_text += self._txt(
+                " — can be sent by the RFLink gateway or the ESP: choose below",
+                " — émission possible par la passerelle RFLink ou par l'ESP : "
+                "choisissez ci-dessous",
+            )
         warning = (
             self._txt(
                 f"⚠️ This device already has this signal: {', '.join(same)}.",
@@ -1699,6 +1795,7 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             data_schema=vol.Schema(
                 {
                     vol.Required("name", description={"suggested_value": name}): str,
+                    **self._via_field(via_choices, via),
                     vol.Required("action", default="save_next"): vol.In(
                         {
                             "save_next": self._txt(
@@ -1722,7 +1819,7 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             ),
             description_placeholders={
                 "signal": capture.get("label", "?"),
-                "via": via,
+                "via": via_text,
                 "repeats": str(capture.get("repeats", 1)),
                 "warning": warning,
                 "result": result_text,
@@ -1740,7 +1837,13 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                 hub = self._hub()
                 if hub is None:
                     raise HomeAssistantError("RFLink not connected")
-                await hub.async_send_command(capture["command"])
+                await async_send_command(
+                    self.hass,
+                    hub,
+                    self.options,
+                    capture["command"],
+                    capture.get(CONF_TX_VIA) or TX_RFLINK,
+                )
         except (HomeAssistantError, RFLinkCommandError) as err:
             return f"❌ {err}"
         return self._txt(
@@ -2120,14 +2223,17 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                     command = command_from_packet(
                         info.get("protocol"), info.get("data") or {}
                     )
+                    via = user_input.get(CONF_TX_VIA, TX_RFLINK)
                     if not command:
                         errors["attach"] = "not_a_command"
                     elif not name:
                         errors["name"] = "missing_name"
+                    elif error := self._via_error(via, command, None):
+                        errors[CONF_TX_VIA] = error
                     else:
                         self._attach_button(
                             uuid.uuid4().hex[:10],
-                            {"name": name, "command": command},
+                            {"name": name} | self._signal_config(command, None, via),
                             attach,
                             "",
                         )
@@ -2163,6 +2269,9 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                     vol.Optional("name"): str,
                     vol.Optional("attach", default="none"): vol.In(
                         self._attach_choices()
+                    ),
+                    vol.Optional(CONF_TX_VIA, default=TX_RFLINK): vol.In(
+                        self._tx_choices_static()
                     ),
                 }
             ),
@@ -2257,18 +2366,26 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.ConfigFlowResult:
         """Choose the entity type for a discovered command (button) device."""
+        command = self._device_command(self._temp_device_id or "")
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return await self._async_route_type(user_input["device_type"])
+            via = user_input.get(CONF_TX_VIA, TX_RFLINK)
+            if TYPE_LABELS[user_input["device_type"]] not in TX_KEYS:
+                via = TX_RFLINK
+            if error := self._via_error(via, command, None):
+                errors[CONF_TX_VIA] = error
+            else:
+                self._temp_tx_via = via
+                return await self._async_route_type(user_input["device_type"])
 
+        schema: dict[Any, Any] = {
+            vol.Required("device_type", default="Switch"): vol.In(
+                ["Switch", "Binary Sensor", "Light", "Cover", "Event"]
+            )
+        }
+        schema.update(self._via_field(self._via_choices(command, None)))
         return self.async_show_form(
-            step_id="select_type",
-            data_schema=vol.Schema(
-                {
-                    vol.Required("device_type", default="Switch"): vol.In(
-                        ["Switch", "Binary Sensor", "Light", "Cover", "Event"]
-                    )
-                }
-            ),
+            step_id="select_type", data_schema=vol.Schema(schema), errors=errors
         )
 
     async def async_step_select_sensor_type(
@@ -2299,7 +2416,7 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             return await self.async_step_cover_options()
         if key == OPT_EVENTS:
             return await self.async_step_event_options()
-        self.options[key][self._temp_device_id] = self._temp_name
+        self.options[key][self._temp_device_id] = self._with_tx_via(self._temp_name)
         return self._save()
 
     # --------------------------------------------------------- manual entry
@@ -2313,6 +2430,10 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             dev_id = user_input["device_id"].strip()
             key = TYPE_LABELS[user_input["device_type"]]
             attach = user_input.get("attach", "none")
+            via = user_input.get(CONF_TX_VIA, TX_RFLINK)
+            if attach == "none" and key not in TX_KEYS:
+                via = TX_RFLINK  # sensors, events: nothing to transmit
+            self._temp_tx_via = TX_RFLINK
             if attach != "none":
                 # Button on an existing device: "Protocol_ID_Switch" + command,
                 # or a complete "10;...;" gateway command.
@@ -2326,10 +2447,13 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                     frame = ""
                 if not valid_command(frame):
                     errors["device_id"] = "invalid_command"
+                elif error := self._via_error(via, frame, None):
+                    errors[CONF_TX_VIA] = error
                 else:
                     self._attach_button(
                         uuid.uuid4().hex[:10],
-                        {"name": user_input["name"].strip(), "command": frame},
+                        {"name": user_input["name"].strip()}
+                        | self._signal_config(frame, None, via),
                         attach,
                         "",
                     )
@@ -2338,7 +2462,10 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                 errors["device_id"] = "already_configured"
             elif not _valid_id(key, dev_id):
                 errors["device_id"] = "invalid_device_id"
+            elif error := self._via_error(via, self._device_command(dev_id), None):
+                errors[CONF_TX_VIA] = error
             else:
+                self._temp_tx_via = via
                 self._temp_device_id = dev_id
                 self._temp_name = user_input["name"].strip()
                 return await self._async_route_type(user_input["device_type"])
@@ -2357,6 +2484,9 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                     ),
                     vol.Optional("command", default="ON"): vol.In(
                         ["ON", "OFF", "ALLON", "ALLOFF", "UP", "DOWN", "STOP", "PAIR"]
+                    ),
+                    vol.Optional(CONF_TX_VIA, default=TX_RFLINK): vol.In(
+                        self._tx_choices_static()
                     ),
                 }
             ),
@@ -2396,10 +2526,9 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.ConfigFlowResult:
         if user_input is not None:
-            self.options[OPT_LIGHTS][self._temp_device_id] = {
-                "name": self._temp_name,
-                "type": user_input.get("type"),
-            }
+            self.options[OPT_LIGHTS][self._temp_device_id] = self._with_tx_via(
+                {"name": self._temp_name, "type": user_input.get("type")}
+            )
             return self._save()
 
         return self.async_show_form(
@@ -2417,10 +2546,12 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.ConfigFlowResult:
         if user_input is not None:
-            self.options[OPT_COVERS][self._temp_device_id] = {
-                "name": self._temp_name,
-                "inverted": bool(user_input.get("inverted", False)),
-            }
+            self.options[OPT_COVERS][self._temp_device_id] = self._with_tx_via(
+                {
+                    "name": self._temp_name,
+                    "inverted": bool(user_input.get("inverted", False)),
+                }
+            )
             return self._save()
 
         return self.async_show_form(
@@ -2602,6 +2733,11 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
         esphome = cfg.get("transport") == TRANSPORT_ESPHOME
         errors: dict[str, str] = {}
         result_text = ""
+        via = (
+            TRANSPORT_ESPHOME
+            if esphome or cfg.get(CONF_TX_VIA) == TRANSPORT_ESPHOME
+            else TX_RFLINK
+        )
         values = {
             "name": cfg.get("name", ""),
             "signal": cfg.get("code" if esphome else "command", ""),
@@ -2625,21 +2761,19 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                 errors["signal"] = "invalid_command"
             if values["device"] == "new" and not values["device_name"]:
                 errors["device_name"] = "missing_name"
+            via = user_input.get(CONF_TX_VIA, via)
+            command = cfg.get("command") if esphome else values["signal"]
+            code = values["signal"] if esphome else None
+            signal = self._signal_config(command, code, via)
+            if not errors and (error := self._via_error(via, command, code)):
+                errors[CONF_TX_VIA] = error
             if not errors and user_input.get("test"):
-                result_text = await self._async_remote_test(
-                    {"transport": TRANSPORT_ESPHOME, "code": values["signal"]}
-                    if esphome
-                    else {"transport": "rflink", "command": values["signal"]}
-                )
+                result_text = await self._async_remote_test(signal)
             elif not errors:
-                new: dict[str, Any] = {"name": values["name"]}
+                new: dict[str, Any] = {"name": values["name"]} | signal
                 for key in (CONF_TX_REPEATS, CONF_TX_ESP_REPEATS):
                     if key in cfg:
                         new[key] = cfg[key]
-                if esphome:
-                    new |= {"transport": TRANSPORT_ESPHOME, "code": values["signal"]}
-                else:
-                    new["command"] = values["signal"]
                 self._attach_button(
                     button_id, new, values["device"], values["device_name"]
                 )
@@ -2655,6 +2789,13 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                     vol.Required(
                         "signal", description={"suggested_value": values["signal"]}
                     ): TextSelector(TextSelectorConfig(multiline=esphome)),
+                    **self._via_field(
+                        self._via_choices(
+                            cfg.get("command") if esphome else values["signal"],
+                            values["signal"] if esphome else None,
+                        ),
+                        via,
+                    ),
                     vol.Required("device", default=values["device"]): vol.In(
                         self._command_devices()
                     ),
@@ -2727,10 +2868,23 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                     errors[CONF_ALIASES] = "invalid_alias"
                 elif alias in index and index[alias][1] != device_id:
                     errors[CONF_ALIASES] = "alias_conflict"
+            via = user_input.get(CONF_TX_VIA, TX_RFLINK)
+            if (
+                not errors
+                and key in TX_KEYS
+                and (
+                    error := self._via_error(via, self._device_command(device_id), None)
+                )
+            ):
+                errors[CONF_TX_VIA] = error
             if not errors:
                 new_config = self._edited_config(key, config, user_input)
                 new_config["name"] = new_name
                 self._set_tx_repeats(new_config, user_input)
+                if key in TX_KEYS and via == TRANSPORT_ESPHOME:
+                    new_config[CONF_TX_VIA] = TRANSPORT_ESPHOME
+                else:
+                    new_config.pop(CONF_TX_VIA, None)
                 self.options[key][device_id] = with_aliases(new_config, new_aliases)
                 if new_name != name:
                     dev_reg = dr.async_get(self.hass)
@@ -2768,6 +2922,13 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             ),
         }
         schema.update(self._settings_schema(key, device_id, config))
+        if key in TX_KEYS:
+            schema.update(
+                self._via_field(
+                    self._via_choices(self._device_command(device_id), None),
+                    (config if isinstance(config, dict) else {}).get(CONF_TX_VIA),
+                )
+            )
         schema.update(self._tx_repeats_schema(config))
 
         return self.async_show_form(

@@ -49,7 +49,6 @@ from .const import (
     OPT_BUTTONS,
     OPT_SENSORS,
     SENSOR_UNIQUE_ID_PREFIX,
-    TRANSPORT_ESPHOME,
     device_config_name,
     signal_update,
 )
@@ -278,11 +277,7 @@ def activity_devices(options: Any) -> dict[str, dict[str, Any]]:
                 "virtual": False,
             }
     for button_id, cfg in options.get(OPT_BUTTONS, {}).items():
-        if (
-            not isinstance(cfg, dict)
-            or cfg.get("transport") == TRANSPORT_ESPHOME
-            or not cfg.get("command")
-        ):
+        if not isinstance(cfg, dict) or not cfg.get("command"):
             continue
         device_id = str(cfg.get("device_id") or f"remote_{button_id}")
         item = out.setdefault(device_id, {"name": None, "virtual": True})

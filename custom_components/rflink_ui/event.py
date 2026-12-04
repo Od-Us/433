@@ -33,7 +33,6 @@ from .const import (
     DOMAIN,
     OPT_BUTTONS,
     OPT_EVENTS,
-    TRANSPORT_ESPHOME,
     UNIQUE_ID_PREFIXES,
     device_config_name,
     signal_command_rx,
@@ -118,7 +117,9 @@ def learned_button_maps(buttons: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """
     out: dict[str, dict[str, Any]] = {}
     for button_id, cfg in buttons.items():
-        if not isinstance(cfg, dict) or cfg.get("transport") == TRANSPORT_ESPHOME:
+        # ESPHome buttons count when the RFLink command of their signal is
+        # known (EV1527 decoded on capture).
+        if not isinstance(cfg, dict):
             continue
         command = str(cfg.get("command") or "").strip()
         if not command:

@@ -8,33 +8,24 @@ configured in the integration or to a new "virtual remote" device.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.components.button import ButtonEntity
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import RFLinkConfigEntry
 from .const import (
     BUTTON_UNIQUE_ID_PREFIX,
-    CONF_ESP_GAP,
-    CONF_ESP_REPEATS,
-    CONF_ESPHOME_ACTION,
-    DEFAULT_ESP_GAP,
-    DEFAULT_ESP_REPEATS,
     DOMAIN,
-    ESPHOME_CODE_FIELD,
     OPT_BUTTONS,
     OPT_SETTINGS,
     TRANSPORT_ESPHOME,
 )
-from .decoder import repeat_code
-from .devices import transmit_repeats
+from .devices import transmit_repeats, transmit_via
 from .entity import DeviceHandle, async_setup_dynamic_platform
-from .hub import RFLinkCommandError
+from .transmit import async_send_command, async_send_esphome
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -112,36 +103,12 @@ class RFLinkCommandButton(ButtonEntity):
                 self.hass, options.get(OPT_SETTINGS, {}), self._code, esp_repeats
             )
             return
-        try:
-            await self._entry.runtime_data.hub.async_send_command(
-                self._command, repeats=repeats
-            )
-        except RFLinkCommandError as err:
-            raise HomeAssistantError(str(err)) from err
-
-
-async def async_send_esphome(
-    hass: HomeAssistant,
-    settings: Mapping[str, Any],
-    code: str,
-    repeats: int | None = None,
-) -> None:
-    """Call the ESPHome action transmitting a raw code, repeated as configured."""
-    action = settings.get(CONF_ESPHOME_ACTION)
-    if not action or "." not in action:
-        raise HomeAssistantError(
-            "No ESPHome transmitter configured (Configure > Gateway settings)"
+        await async_send_command(
+            self.hass,
+            self._entry.runtime_data.hub,
+            options,
+            self._command,
+            transmit_via(options, button.get("device_id") or "", button),
+            repeats,
+            esp_repeats,
         )
-    domain, service = action.split(".", 1)
-    if not hass.services.has_service(domain, service):
-        raise HomeAssistantError(
-            f"ESPHome action {action} not found: is the ESPHome device online?"
-        )
-    code = repeat_code(
-        code,
-        repeats or int(settings.get(CONF_ESP_REPEATS, DEFAULT_ESP_REPEATS)),
-        int(settings.get(CONF_ESP_GAP, DEFAULT_ESP_GAP)),
-    )
-    await hass.services.async_call(
-        domain, service, {ESPHOME_CODE_FIELD: code}, blocking=True
-    )

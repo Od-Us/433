@@ -19,11 +19,13 @@ from typing import Any
 from .const import (
     CONF_TX_ESP_REPEATS,
     CONF_TX_REPEATS,
+    CONF_TX_VIA,
     DEVICE_OPTION_KEYS,
     OPT_BINARY_SENSORS,
     OPT_BUTTONS,
     OPT_EVENTS,
     OPT_SENSORS,
+    TX_RFLINK,
 )
 from .protocol import (
     KIND_DEVICE,
@@ -412,32 +414,55 @@ def valid_command(frame: str) -> bool:
     )
 
 
-def transmit_repeats(
+def _tx_source(
     options: Mapping[str, Any],
     device_id: str,
     button: Mapping[str, Any] | None = None,
-) -> tuple[int | None, int | None]:
-    """(RFLink sends, ESPHome frames) for a device; None = general setting.
+) -> Mapping[str, Any] | None:
+    """Config holding the transmit settings of a device or a button.
 
     A button of a virtual remote carries the values of its remote; a button
     attached to a configured device, and the device's own entities, use the
     values stored in the device config.
     """
-    source: Mapping[str, Any] | None = None
     if button and button.get("device_name"):
-        source = button
-    else:
-        for key in DEVICE_OPTION_KEYS:
-            config = options.get(key, {}).get(device_id)
-            if config is not None:
-                source = config if isinstance(config, Mapping) else None
-                break
+        return button
+    for key in DEVICE_OPTION_KEYS:
+        config = options.get(key, {}).get(device_id)
+        if config is not None:
+            return config if isinstance(config, Mapping) else None
+    return None
+
+
+def transmit_repeats(
+    options: Mapping[str, Any],
+    device_id: str,
+    button: Mapping[str, Any] | None = None,
+) -> tuple[int | None, int | None]:
+    """(RFLink sends, ESPHome frames) for a device; None = general setting."""
+    source = _tx_source(options, device_id, button)
 
     def _value(name: str) -> int | None:
         value = source.get(name) if source else None
         return max(1, int(value)) if value else None
 
     return _value(CONF_TX_REPEATS), _value(CONF_TX_ESP_REPEATS)
+
+
+def transmit_via(
+    options: Mapping[str, Any],
+    device_id: str,
+    button: Mapping[str, Any] | None = None,
+) -> str:
+    """Transmitter of an RFLink command: ``rflink`` (default) or ``esphome``.
+
+    A button has its own choice (its device may mix protocols); the
+    entities of a device use the device's choice.
+    """
+    if button is not None:
+        return str(button.get(CONF_TX_VIA) or TX_RFLINK)
+    source = _tx_source(options, device_id)
+    return str((source or {}).get(CONF_TX_VIA) or TX_RFLINK)
 
 
 def known_owners(

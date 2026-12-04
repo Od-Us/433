@@ -59,7 +59,8 @@
         "data": {
           "device_id": "Select device (or action)",
           "name": "Device Name (e.g. Living Room Temp) (or button)",
-          "attach": "Or add it as a button of an existing device"
+          "attach": "Or add it as a button of an existing device",
+          "tx_via": "Transmit with"
         }
       },
       "add_manual": {
@@ -69,7 +70,8 @@
           "device_id": "RFLink id (e.g. Unitec_1a4a_4) or 10;...; command",
           "name": "Device (or button) name",
           "attach": "Or add it as a button of an existing device",
-          "command": "Command of the button (when added to an existing device)"
+          "command": "Command of the button (when added to an existing device)",
+          "tx_via": "Transmit with"
         }
       },
       "modify": {
@@ -102,7 +104,8 @@
         "title": "Select Device Type",
         "description": "Choose how Home Assistant should represent this device.",
         "data": {
-          "device_type": "Device Type"
+          "device_type": "Device Type",
+          "tx_via": "Transmit with"
         }
       },
       "cover_options": {
@@ -153,7 +156,8 @@
           "device_class": "Device class",
           "off_delay": "Auto-off delay (seconds)",
           "tx_repeats": "RFLink: sends per command (empty = general setting)",
-          "tx_esp_repeats": "ESPHome: frame repetitions (empty = general setting)"
+          "tx_esp_repeats": "ESPHome: frame repetitions (empty = general setting)",
+          "tx_via": "Transmit with"
         }
       },
       "learned_target": {
@@ -215,7 +219,8 @@
           "name": "Button name",
           "device": "Device",
           "device_name": "New device name",
-          "test": "Test (send now, do not create)"
+          "test": "Test (send now, do not create)",
+          "tx_via": "Transmit with"
         }
       },
       "backup": {
@@ -287,7 +292,8 @@
         "description": "Signal: **{signal}** (received {repeats} time(s))\nRe-emitted by: {via}\n\n{warning}\n\n{result}",
         "data": {
           "name": "Button name",
-          "action": "Next"
+          "action": "Next",
+          "tx_via": "Transmit with"
         }
       },
       "edit_button": {
@@ -298,7 +304,8 @@
           "signal": "Command or code",
           "device": "Device",
           "device_name": "Name of the new device",
-          "test": "Test (send now, without saving)"
+          "test": "Test (send now, without saving)",
+          "tx_via": "Transmit with"
         }
       },
       "edit_remote": {
@@ -335,7 +342,10 @@
       "nothing_received": "No usable signal received since the window opened: press the button again (near the gateway), then submit.",
       "esp_needed": "This signal is not decoded by RFLink: configure the ESPHome transmitter (gateway settings) to re-emit it.",
       "not_a_command": "This signal is a measurement, not a command: it cannot be a button.",
-      "invalid_code": "Invalid ESPHome code (see the message below)."
+      "invalid_code": "Invalid ESPHome code (see the message below).",
+      "esp_not_configured": "No ESPHome transmitter configured (Configure > Gateway settings).",
+      "esp_not_encodable": "This protocol cannot be re-built for the ESP (EV1527 only): choose the RFLink gateway.",
+      "rflink_not_possible": "RFLink cannot transmit this signal (protocol not decoded by RFLink): choose the ESP."
     },
     "abort": {
       "already_configured": "This device is already configured.",

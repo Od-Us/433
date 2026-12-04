@@ -59,7 +59,8 @@
         "data": {
           "device_id": "Sélectionnez l'appareil (ou une action)",
           "name": "Nom de l'appareil (ou du bouton)",
-          "attach": "Ou l'ajouter comme bouton d'un appareil existant"
+          "attach": "Ou l'ajouter comme bouton d'un appareil existant",
+          "tx_via": "Émettre avec"
         }
       },
       "add_manual": {
@@ -69,7 +70,8 @@
           "device_id": "Identifiant RFLink (ex: Unitec_1a4a_4) ou commande 10;...;",
           "name": "Nom de l'appareil (ou du bouton)",
           "attach": "Ou l'ajouter comme bouton d'un appareil existant",
-          "command": "Commande du bouton (si ajouté à un appareil existant)"
+          "command": "Commande du bouton (si ajouté à un appareil existant)",
+          "tx_via": "Émettre avec"
         }
       },
       "modify": {
@@ -102,7 +104,8 @@
         "title": "Sélectionner le type d'appareil",
         "description": "Choisissez comment Home Assistant doit représenter cet appareil.",
         "data": {
-          "device_type": "Type d'appareil"
+          "device_type": "Type d'appareil",
+          "tx_via": "Émettre avec"
         }
       },
       "cover_options": {
@@ -153,7 +156,8 @@
           "device_class": "Classe d'appareil",
           "off_delay": "Délai d'extinction automatique (secondes)",
           "tx_repeats": "RFLink : envois par commande (vide = réglage général)",
-          "tx_esp_repeats": "ESPHome : répétitions de la trame (vide = réglage général)"
+          "tx_esp_repeats": "ESPHome : répétitions de la trame (vide = réglage général)",
+          "tx_via": "Émettre avec"
         }
       },
       "learned_target": {
@@ -215,7 +219,8 @@
           "name": "Nom du bouton",
           "device": "Appareil",
           "device_name": "Nom du nouvel appareil",
-          "test": "Tester (envoyer maintenant, sans créer)"
+          "test": "Tester (envoyer maintenant, sans créer)",
+          "tx_via": "Émettre avec"
         }
       },
       "backup": {
@@ -287,7 +292,8 @@
         "description": "Signal : **{signal}** (reçu {repeats} fois)\nRéémis par : {via}\n\n{warning}\n\n{result}",
         "data": {
           "name": "Nom du bouton",
-          "action": "Ensuite"
+          "action": "Ensuite",
+          "tx_via": "Émettre avec"
         }
       },
       "edit_button": {
@@ -298,7 +304,8 @@
           "signal": "Commande ou code",
           "device": "Appareil",
           "device_name": "Nom du nouvel appareil",
-          "test": "Tester (émettre maintenant, sans enregistrer)"
+          "test": "Tester (émettre maintenant, sans enregistrer)",
+          "tx_via": "Émettre avec"
         }
       },
       "edit_remote": {
@@ -335,7 +342,10 @@
       "nothing_received": "Aucun signal exploitable reçu depuis l'ouverture de la fenêtre : appuyez à nouveau sur le bouton (près de la passerelle), puis validez.",
       "esp_needed": "Ce signal n'est pas décodé par RFLink : configurez l'émetteur ESPHome (réglages de la passerelle) pour pouvoir le réémettre.",
       "not_a_command": "Ce signal est une mesure, pas une commande : il ne peut pas devenir un bouton.",
-      "invalid_code": "Code ESPHome invalide (voir le message ci-dessous)."
+      "invalid_code": "Code ESPHome invalide (voir le message ci-dessous).",
+      "esp_not_configured": "Aucun émetteur ESPHome configuré (Configurer > Réglages de la passerelle).",
+      "esp_not_encodable": "Ce protocole ne peut pas être reconstruit pour l'ESP (EV1527 uniquement) : choisissez la passerelle RFLink.",
+      "rflink_not_possible": "RFLink ne sait pas émettre ce signal (protocole non décodé par RFLink) : choisissez l'ESP."
     },
     "abort": {
       "already_configured": "Cet appareil est déjà configuré.",
