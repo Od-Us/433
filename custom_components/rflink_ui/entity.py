@@ -265,7 +265,13 @@ async def async_setup_dynamic_platform(
                         devices[device_id] = (wanted[device_id], handle)
                         continue
                 del devices[device_id]
-                await _remove(device_id, handle, deleted=device_id not in wanted)
+                # Gone, or now handled by another platform (a button turned
+                # into a light): forget the registry entry too.
+                gone = (
+                    device_id not in wanted
+                    or factory(device_id, wanted[device_id]) is None
+                )
+                await _remove(device_id, handle, deleted=gone)
 
             new_entities: list[Entity] = []
             for device_id, config in wanted.items():

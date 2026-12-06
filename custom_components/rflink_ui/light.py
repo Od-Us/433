@@ -14,6 +14,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from . import RFLinkConfigEntry
 from .const import OPT_LIGHTS, device_config_name
 from .entity import DeviceHandle, RFLinkCommandEntity, async_setup_dynamic_platform
+from .remote_entity import RemoteLight, async_setup_remote_entities
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -57,6 +58,11 @@ async def async_setup_entry(
 
     await async_setup_dynamic_platform(
         hass, entry, async_add_entities, OPT_LIGHTS, factory
+    )
+    # Lights / switches made of the buttons of a remote.
+
+    await async_setup_remote_entities(
+        hass, entry, async_add_entities, "light", RemoteLight
     )
 
 

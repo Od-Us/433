@@ -305,7 +305,13 @@
           "device": "Appareil",
           "device_name": "Nom du nouvel appareil",
           "test": "Tester (émettre maintenant, sans enregistrer)",
-          "tx_via": "Émettre avec"
+          "tx_via": "Émettre avec",
+          "entity": "Afficher comme",
+          "off_button": "Bouton qui l'éteint"
+        },
+        "data_description": {
+          "entity": "Lumière ou interrupteur : ce bouton allume ; le bouton d'extinction éteint. Sans bouton d'extinction, chaque appui bascule (état supposé, qui suit les appuis de la vraie télécommande quand RFLink les reconnaît).",
+          "off_button": "Un autre bouton de la même télécommande (il est alors masqué), ou le même bouton pour une bascule."
         }
       },
       "edit_remote": {

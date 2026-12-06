@@ -18,6 +18,8 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from . import RFLinkConfigEntry
 from .const import (
     BUTTON_UNIQUE_ID_PREFIX,
+    CONF_ENTITY,
+    CONF_OFF_OF,
     DOMAIN,
     OPT_BUTTONS,
     OPT_SETTINGS,
@@ -38,7 +40,7 @@ async def async_setup_entry(
     """Set up the command buttons."""
 
     def factory(button_id: str, config: Any) -> DeviceHandle | None:
-        if not isinstance(config, dict):
+        if not is_plain_button(config):
             return None
         if not config.get("command") and not (
             config.get("transport") == TRANSPORT_ESPHOME and config.get("code")
@@ -77,38 +79,60 @@ class RFLinkCommandButton(ButtonEntity):
         else:
             self._attr_extra_state_attributes = {"command": self._command}
 
-        device_id = config.get("device_id") or f"remote_{button_id}"
-        if config.get("device_name"):
-            # New virtual remote created with the button.
-            self._attr_device_info = DeviceInfo(
-                identifiers={(DOMAIN, device_id)},
-                name=config["device_name"],
-                manufacturer="RFLink",
-                model="Virtual remote",
-                via_device=(DOMAIN, entry.entry_id),
-            )
-        else:
-            # Device already configured: link without renaming it.
-            self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, device_id)})
+        self._attr_device_info = button_device_info(entry, button_id, config)
 
     async def async_press(self) -> None:
         """Send the command."""
-        options = self._entry.options
-        button = options.get(OPT_BUTTONS, {}).get(self._button_id) or {}
-        repeats, esp_repeats = transmit_repeats(
-            options, button.get("device_id") or "", button
+        button = self._entry.options.get(OPT_BUTTONS, {}).get(self._button_id) or {}
+        await async_send_button(self.hass, self._entry, button)
+
+
+def button_device_info(
+    entry: RFLinkConfigEntry, button_id: str, config: dict[str, Any]
+) -> DeviceInfo:
+    """Device of a button: its virtual remote, or the configured device."""
+    device_id = config.get("device_id") or f"remote_{button_id}"
+    if config.get("device_name"):
+        return DeviceInfo(
+            identifiers={(DOMAIN, device_id)},
+            name=config["device_name"],
+            manufacturer="RFLink",
+            model="Virtual remote",
+            via_device=(DOMAIN, entry.entry_id),
         )
-        if self._esphome:
-            await async_send_esphome(
-                self.hass, options.get(OPT_SETTINGS, {}), self._code, esp_repeats
-            )
-            return
-        await async_send_command(
-            self.hass,
-            self._entry.runtime_data.hub,
-            options,
-            self._command,
-            transmit_via(options, button.get("device_id") or "", button),
-            repeats,
+    return DeviceInfo(identifiers={(DOMAIN, device_id)})
+
+
+def is_plain_button(config: Any) -> bool:
+    """A stored signal shown as a button entity (not a light / switch)."""
+    return (
+        isinstance(config, dict)
+        and not config.get(CONF_ENTITY)
+        and not config.get(CONF_OFF_OF)
+    )
+
+
+async def async_send_button(
+    hass: HomeAssistant, entry: RFLinkConfigEntry, button: dict[str, Any]
+) -> None:
+    """Transmit the signal of a stored button (RFLink command or ESPHome code)."""
+    options = entry.options
+    device_id = button.get("device_id") or ""
+    repeats, esp_repeats = transmit_repeats(options, device_id, button)
+    if button.get("transport") == TRANSPORT_ESPHOME:
+        await async_send_esphome(
+            hass,
+            options.get(OPT_SETTINGS, {}),
+            str(button.get("code") or "").strip(),
             esp_repeats,
         )
+        return
+    await async_send_command(
+        hass,
+        entry.runtime_data.hub,
+        options,
+        str(button.get("command") or ""),
+        transmit_via(options, device_id, button),
+        repeats,
+        esp_repeats,
+    )

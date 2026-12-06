@@ -48,9 +48,12 @@ from .button import async_send_esphome
 from .const import (
     BACKUP_DIR,
     CONF_ALERT_AFTER,
+    CONF_ENTITY,
     CONF_ESP_GAP,
     CONF_ESP_REPEATS,
     CONF_ESPHOME_ACTION,
+    CONF_OFF_BUTTON,
+    CONF_OFF_OF,
     CONF_REPEATS,
     CONF_TX_ESP_REPEATS,
     CONF_TX_REPEATS,
@@ -2634,10 +2637,64 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                 if cfg.get("transport") == TRANSPORT_ESPHOME
                 else f"RFLink {cfg.get('command', '')}"
             )
-            choices[f"[cmd] {button_id}"] = self._txt(
-                f"{device} › {cfg.get('name', button_id)} (button, {how})",
-                f"{device} › {cfg.get('name', button_id)} (bouton, {how})",
+            kind = cfg.get(CONF_ENTITY)
+            label = (
+                ("light", "lumière")
+                if kind == "light"
+                else ("switch", "interrupteur") if kind == "switch" else None
             )
+            if cfg.get(CONF_OFF_OF):
+                label = ("off button", "bouton d'extinction")
+            en, fr = label or ("button", "bouton")
+            choices[f"[cmd] {button_id}"] = self._txt(
+                f"{device} › {cfg.get('name', button_id)} ({en}, {how})",
+                f"{device} › {cfg.get('name', button_id)} ({fr}, {how})",
+            )
+        return choices
+
+    def _set_off_button(self, button_id: str, off_id: str | None) -> None:
+        """Link (or unlink) the button turning off the light / switch."""
+        buttons = self.options[OPT_BUTTONS]
+        for other_id, cfg in list(buttons.items()):
+            if isinstance(cfg, dict) and cfg.get(CONF_OFF_OF) == button_id:
+                buttons[other_id] = {k: v for k, v in cfg.items() if k != CONF_OFF_OF}
+        if off_id and isinstance(buttons.get(off_id), dict):
+            buttons[off_id] = dict(buttons[off_id]) | {CONF_OFF_OF: button_id}
+
+    def _release_off_button(self, button_id: str) -> None:
+        """A removed off button: its light / switch becomes a toggle."""
+        buttons = self.options[OPT_BUTTONS]
+        for other_id, cfg in list(buttons.items()):
+            if isinstance(cfg, dict) and cfg.get(CONF_OFF_BUTTON) == button_id:
+                buttons[other_id] = {
+                    k: v for k, v in cfg.items() if k != CONF_OFF_BUTTON
+                }
+
+    def _entity_choices(self) -> dict[str, str]:
+        return {
+            "button": self._txt("Button", "Bouton"),
+            "light": self._txt("Light (on / off)", "Lumière (allumer / éteindre)"),
+            "switch": self._txt("Switch (on / off)", "Interrupteur (marche / arrêt)"),
+        }
+
+    def _off_choices(self, button_id: str, cfg: dict[str, Any]) -> dict[str, str]:
+        """Other buttons of the same device that can turn it off."""
+        device_id = cfg.get("device_id") or f"remote_{button_id}"
+        choices = {
+            "same": self._txt(
+                "Same button (toggle: each press switches on / off)",
+                "Le même bouton (bascule : chaque appui allume / éteint)",
+            )
+        }
+        for other_id, other in self.options[OPT_BUTTONS].items():
+            if (
+                other_id != button_id
+                and isinstance(other, dict)
+                and (other.get("device_id") or f"remote_{other_id}") == device_id
+                and not other.get(CONF_ENTITY)
+                and other.get(CONF_OFF_OF) in (None, button_id)
+            ):
+                choices[other_id] = other.get("name") or other_id
         return choices
 
     def _tx_repeats_schema(self, source: Any) -> dict[Any, Any]:
@@ -2743,6 +2800,8 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             "signal": cfg.get("code" if esphome else "command", ""),
             "device": self._button_target(button_id, cfg),
             "device_name": "",
+            CONF_ENTITY: cfg.get(CONF_ENTITY) or "button",
+            CONF_OFF_BUTTON: cfg.get(CONF_OFF_BUTTON) or "same",
         }
         if user_input is not None:
             values = {
@@ -2750,6 +2809,10 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                 "signal": (user_input.get("signal") or "").strip(),
                 "device": user_input.get("device", values["device"]),
                 "device_name": (user_input.get("device_name") or "").strip(),
+                CONF_ENTITY: user_input.get(CONF_ENTITY, values[CONF_ENTITY]),
+                CONF_OFF_BUTTON: user_input.get(
+                    CONF_OFF_BUTTON, values[CONF_OFF_BUTTON]
+                ),
             }
             if not values["name"]:
                 errors["name"] = "missing_name"
@@ -2771,14 +2834,24 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                 result_text = await self._async_remote_test(signal)
             elif not errors:
                 new: dict[str, Any] = {"name": values["name"]} | signal
-                for key in (CONF_TX_REPEATS, CONF_TX_ESP_REPEATS):
+                for key in (CONF_TX_REPEATS, CONF_TX_ESP_REPEATS, CONF_OFF_OF):
                     if key in cfg:
                         new[key] = cfg[key]
+                off_id = None
+                if values[CONF_ENTITY] in ("light", "switch") and not cfg.get(
+                    CONF_OFF_OF
+                ):
+                    new[CONF_ENTITY] = values[CONF_ENTITY]
+                    if values[CONF_OFF_BUTTON] != "same":
+                        off_id = values[CONF_OFF_BUTTON]
+                        new[CONF_OFF_BUTTON] = off_id
                 self._attach_button(
                     button_id, new, values["device"], values["device_name"]
                 )
+                self._set_off_button(button_id, off_id)
                 return self._save()
 
+        off_choices = self._off_choices(button_id, cfg)
         return self.async_show_form(
             step_id="edit_button",
             data_schema=vol.Schema(
@@ -2800,6 +2873,23 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                         self._command_devices()
                     ),
                     vol.Optional("device_name"): str,
+                    **(
+                        {}
+                        if cfg.get(CONF_OFF_OF)
+                        else {
+                            vol.Required(
+                                CONF_ENTITY, default=values[CONF_ENTITY]
+                            ): vol.In(self._entity_choices()),
+                            vol.Required(
+                                CONF_OFF_BUTTON,
+                                default=(
+                                    values[CONF_OFF_BUTTON]
+                                    if values[CONF_OFF_BUTTON] in off_choices
+                                    else "same"
+                                ),
+                            ): vol.In(off_choices),
+                        }
+                    ),
                     vol.Optional("test", default=False): bool,
                 }
             ),
@@ -3060,6 +3150,8 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
         if user_input is not None:
             selection = user_input["device_id"]
             if selection.startswith("[cmd] "):
+                self._set_off_button(selection[6:], None)
+                self._release_off_button(selection[6:])
                 self.options[OPT_BUTTONS].pop(selection[6:], None)
                 return self._save()
             if selection.startswith("[remote] "):

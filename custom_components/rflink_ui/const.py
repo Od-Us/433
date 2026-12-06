@@ -84,6 +84,13 @@ def signal_command_rx(entry_id: str) -> str:
     return f"{DOMAIN}_{entry_id}_command_rx"
 
 
+# A stored button shown as a light or a switch: ``entity`` = light / switch,
+# ``off_button`` = id of the button turning it off (none: same signal, toggle);
+# that button carries ``off_of`` = id of the light / switch and is not shown.
+CONF_ENTITY = "entity"
+CONF_OFF_BUTTON = "off_button"
+CONF_OFF_OF = "off_of"
+REMOTE_ENTITY_UNIQUE_ID_PREFIX = "rflink_remote_entity_"
 BUTTONS_EVENT_UNIQUE_ID_PREFIX = "rflink_buttons_event_"
 
 

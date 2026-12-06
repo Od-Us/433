@@ -305,7 +305,13 @@
           "device": "Device",
           "device_name": "Name of the new device",
           "test": "Test (send now, without saving)",
-          "tx_via": "Transmit with"
+          "tx_via": "Transmit with",
+          "entity": "Shown as",
+          "off_button": "Button turning it off"
+        },
+        "data_description": {
+          "entity": "Light or switch: the button turns it on; the off button turns it off. Without an off button, each press toggles (state assumed, it follows the presses of the real remote when RFLink recognises them).",
+          "off_button": "Another button of the same remote (it is then hidden), or the same button for a toggle."
         }
       },
       "edit_remote": {
