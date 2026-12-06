@@ -64,7 +64,14 @@ async def test_button_to_light_and_back(hass, mock_serial_connection):
     assert reg.async_get_entity_id("button", DOMAIN, "rflink_button_b_on") is None
     light = reg.async_get_entity_id("light", DOMAIN, "rflink_remote_entity_b_on")
     assert light is not None
-    assert reg.async_get(light).device_id is not None
+    device_id = reg.async_get(light).device_id
+    assert device_id is not None
+    # Linked to the gateway device (via_device_id on recent Home Assistant)
+    from homeassistant.helpers import device_registry as dr
+
+    dev_reg = dr.async_get(hass)
+    gateway = dev_reg.async_get_device(identifiers={(DOMAIN, entry.entry_id)})
+    assert dev_reg.async_get(device_id).via_device_id == gateway.id
 
     await hass.services.async_call(
         "light", "turn_on", {"entity_id": light}, blocking=True

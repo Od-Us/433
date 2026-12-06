@@ -38,7 +38,12 @@ from .const import (
     signal_command_rx,
     signal_remote,
 )
-from .entity import DeviceHandle, RFLinkEntity, async_setup_dynamic_platform
+from .entity import (
+    DeviceHandle,
+    RFLinkEntity,
+    async_setup_dynamic_platform,
+    gateway_link,
+)
 from .protocol import split_device_id, split_remote_id
 
 _LOGGER = logging.getLogger(__name__)
@@ -192,7 +197,7 @@ class LearnedButtonsEvent(EventEntity):
                 name=item["device_name"],
                 manufacturer="RFLink",
                 model="Virtual remote",
-                via_device=(DOMAIN, entry.entry_id),
+                **gateway_link(entry),
             )
         else:
             self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, device_id)})

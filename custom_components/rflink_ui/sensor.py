@@ -53,7 +53,12 @@ from .const import (
     signal_update,
 )
 from .devices import device_aliases
-from .entity import DeviceHandle, RFLinkEntity, async_setup_dynamic_platform
+from .entity import (
+    DeviceHandle,
+    RFLinkEntity,
+    async_setup_dynamic_platform,
+    gateway_link,
+)
 from .protocol import FORECAST, HUMIDITY_STATUS, SENSOR_FIELDS, decode_sensor_values
 
 _LOGGER = logging.getLogger(__name__)
@@ -307,7 +312,7 @@ class DeviceActivitySensor(SensorEntity):
                 identifiers={(DOMAIN, device_id)},
                 name=item["name"],
                 manufacturer="RFLink",
-                via_device=(DOMAIN, entry.entry_id),
+                **gateway_link(entry),
             )
             if item.get("virtual"):
                 info["model"] = "Virtual remote"

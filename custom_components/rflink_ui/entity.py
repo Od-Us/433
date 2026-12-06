@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
@@ -24,6 +25,19 @@ if TYPE_CHECKING:
     from . import RFLinkConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
+
+
+# Home Assistant 2026.8 replaced DeviceInfo["via_device"] (identifiers) by
+# "via_device_id" (registry id); older versions only know the former.
+_VIA_DEVICE_ID = hasattr(dr, "async_get_device_id_by_identifier")
+
+
+def gateway_link(entry: RFLinkConfigEntry) -> dict[str, Any]:
+    """DeviceInfo keys attaching a device to the gateway device."""
+    device_id = getattr(entry.runtime_data, "gateway_device_id", None)
+    if _VIA_DEVICE_ID and device_id:
+        return {"via_device_id": device_id}
+    return {"via_device": (DOMAIN, entry.entry_id)}
 
 
 class RFLinkEntity(Entity):
@@ -54,7 +68,7 @@ class RFLinkEntity(Entity):
             name=name,
             manufacturer="RFLink",
             model=model,
-            via_device=(DOMAIN, entry.entry_id),
+            **gateway_link(entry),
         )
 
     @property

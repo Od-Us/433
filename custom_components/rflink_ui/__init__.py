@@ -105,6 +105,8 @@ class RFLinkRuntimeData:
     # Set while the entry is unloaded or Home Assistant stops: the disconnection
     # caused by closing the port must not arm the alert again.
     stopping: bool = False
+    # Registry id of the gateway device (parent of the RF devices).
+    gateway_device_id: str | None = None
 
 
 type RFLinkConfigEntry = ConfigEntry[RFLinkRuntimeData]
@@ -240,14 +242,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: RFLinkConfigEntry) -> bo
     )
     entry.runtime_data = RFLinkRuntimeData(hub=hub)
 
-    # The gateway device must exist before devices that reference it via_device.
-    dr.async_get(hass).async_get_or_create(
+    # The gateway device must exist before the devices linked to it.
+    gateway = dr.async_get(hass).async_get_or_create(
         config_entry_id=entry_id,
         identifiers={(DOMAIN, entry_id)},
         name=f"{DEFAULT_TITLE} ({entry.data[CONF_PORT]})",
         manufacturer="RFLink",
         model="Arduino RFLink",
     )
+    entry.runtime_data.gateway_device_id = gateway.id
     async_cleanup_registries(hass, entry)
 
     hub.start()

@@ -26,7 +26,7 @@ from .const import (
     TRANSPORT_ESPHOME,
 )
 from .devices import transmit_repeats, transmit_via
-from .entity import DeviceHandle, async_setup_dynamic_platform
+from .entity import DeviceHandle, async_setup_dynamic_platform, gateway_link
 from .transmit import async_send_command, async_send_esphome
 
 _LOGGER = logging.getLogger(__name__)
@@ -98,7 +98,7 @@ def button_device_info(
             name=config["device_name"],
             manufacturer="RFLink",
             model="Virtual remote",
-            via_device=(DOMAIN, entry.entry_id),
+            **gateway_link(entry),
         )
     return DeviceInfo(identifiers={(DOMAIN, device_id)})
 
