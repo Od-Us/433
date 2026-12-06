@@ -32,6 +32,16 @@ _LOGGER = logging.getLogger(__name__)
 _VIA_DEVICE_ID = hasattr(dr, "async_get_device_id_by_identifier")
 
 
+def find_device(
+    hass: HomeAssistant, entry_id: str, device_id: str
+) -> dr.DeviceEntry | None:
+    """Registry device of one of our devices (identifier scoped to the entry)."""
+    dev_reg = dr.async_get(hass)
+    if hasattr(dev_reg, "async_get_device_by_identifier"):  # 2026.8+
+        return dev_reg.async_get_device_by_identifier((DOMAIN, device_id), entry_id)
+    return dev_reg.async_get_device(identifiers={(DOMAIN, device_id)})
+
+
 def gateway_link(entry: RFLinkConfigEntry) -> dict[str, Any]:
     """DeviceInfo keys attaching a device to the gateway device."""
     device_id = getattr(entry.runtime_data, "gateway_device_id", None)

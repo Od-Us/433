@@ -115,6 +115,7 @@ from .devices import (
     with_aliases,
 )
 from .encoder import can_send_by_esphome, result_command
+from .entity import find_device
 from .hub import RFLinkCommandError
 from .protocol import SENSOR_FIELDS, TYPE_COVER, TYPE_SENSOR, TYPE_SWITCH
 from .transmit import async_send_command
@@ -2762,7 +2763,7 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                     cfg["device_name"] = name
                     self._set_tx_repeats(cfg, user_input)
                 dev_reg = dr.async_get(self.hass)
-                if dev := dev_reg.async_get_device(identifiers={(DOMAIN, device_id)}):
+                if dev := find_device(self.hass, self.config_entry.entry_id, device_id):
                     dev_reg.async_update_device(dev.id, name=name)
                 return self._save()
 
@@ -2978,8 +2979,8 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
                 self.options[key][device_id] = with_aliases(new_config, new_aliases)
                 if new_name != name:
                     dev_reg = dr.async_get(self.hass)
-                    if dev := dev_reg.async_get_device(
-                        identifiers={(DOMAIN, device_id)}
+                    if dev := find_device(
+                        self.hass, self.config_entry.entry_id, device_id
                     ):
                         dev_reg.async_update_device(dev.id, name=new_name)
                 return self._save()
@@ -3094,7 +3095,7 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             else:
                 dev_reg = dr.async_get(self.hass)
                 ent_reg = er.async_get(self.hass)
-                if dev := dev_reg.async_get_device(identifiers={(DOMAIN, old_id)}):
+                if dev := find_device(self.hass, self.config_entry.entry_id, old_id):
                     dev_reg.async_update_device(
                         dev.id, new_identifiers={(DOMAIN, new_id)}
                     )

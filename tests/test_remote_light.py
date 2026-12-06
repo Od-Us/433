@@ -70,8 +70,8 @@ async def test_button_to_light_and_back(hass, mock_serial_connection):
     from homeassistant.helpers import device_registry as dr
 
     dev_reg = dr.async_get(hass)
-    gateway = dev_reg.async_get_device(identifiers={(DOMAIN, entry.entry_id)})
-    assert dev_reg.async_get(device_id).via_device_id == gateway.id
+    gateway_id = entry.runtime_data.gateway_device_id
+    assert dev_reg.async_get(device_id).via_device_id == gateway_id
 
     await hass.services.async_call(
         "light", "turn_on", {"entity_id": light}, blocking=True
