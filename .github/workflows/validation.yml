@@ -34,7 +34,7 @@ jobs:
       - name: Run Codespell checks
         run: |
           set -o pipefail
-          codespell custom_components/ --skip=custom_components/rflink_ui/translations -I .codespellignore \
+          codespell custom_components/ --skip=custom_components/rflink_ui/translations,custom_components/rflink_ui/LICENSE-RFLink.txt -I .codespellignore \
             | sed -E 's/^([^:]+):([0-9]+): (.*)$/::error file=\1,line=\2,title=codespell::\3/'
 
       - name: Run Python code style with Black checks
