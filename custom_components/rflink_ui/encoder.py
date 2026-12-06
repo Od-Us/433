@@ -1,20 +1,22 @@
 """Gateway commands re-built as pulse trains (no Home Assistant import).
 
-Lets a device or a button known by its RFLink command (``10;EV1527;...;``)
+Lets a device or a button known by its RFLink command (``10;Kaku;...;``)
 be transmitted by the ESPHome transmitter instead of the RFLink gateway,
-and an ESPHome capture decoded as one of these protocols be transmitted by
-RFLink.
-
-Only protocols whose frame is fully defined by the command are supported:
+and an ESPHome capture decoded as EV1527 be transmitted by RFLink.
 
 * ``EV1527`` (and PT2262 compatible learning code remotes): 20-bit ID and
   4 data bits, pulse width coding with a 1:3 ratio, ``T`` = 350 µs, the
-  31 T sync silence being the wait between repeats.
+  31 T sync silence being the wait between repeats. One frame, repeated
+  as set for the ESP.
+* every protocol the RFLink gateway transmits (Kaku, NewKaku, HomeEasy, X10,
+  Blyss, Conrad, ...): the gateway's own transmit routines, see
+  ``rflink_tx``. The complete transmission, repetitions included.
 """
 
 from __future__ import annotations
 
 from .decoder import DecodeResult
+from .rflink_tx import rflink_pulses
 
 EV1527_T = 350  # µs
 ESP_PROTOCOLS = ("EV1527",)
@@ -66,14 +68,40 @@ def command_pulses(command: str) -> list[int] | None:
     return pulses
 
 
-def command_esphome_code(command: str) -> str | None:
-    """ESPHome raw code transmitting the command, None if unsupported."""
+def command_signal(command: str) -> tuple[list[int], bool] | None:
+    """(pulses, complete) for the command, None if it cannot be re-built.
+
+    ``complete``: the pulses are the whole transmission of the gateway, its
+    repetitions included; otherwise a single frame to repeat.
+    """
     pulses = command_pulses(command)
-    return ",".join(str(v) for v in pulses) if pulses else None
+    if pulses is not None:
+        return pulses, False
+    pulses = rflink_pulses(command)
+    if pulses is not None:
+        return pulses, True
+    return None
+
+
+def command_esphome_code(command: str) -> str | None:
+    """ESPHome raw code of the command (one frame / one burst), None if unsupported."""
+    signal = command_signal(command)
+    return ",".join(str(v) for v in signal[0]) if signal and signal[0] else None
 
 
 def can_send_by_esphome(command: str | None) -> bool:
-    return bool(command) and command_pulses(str(command)) is not None
+    return bool(command) and command_signal(str(command)) is not None
+
+
+def bursts_code(pulses: list[int], bursts: int, gap: int, limit: int = 2000) -> str:
+    """``pulses`` sent ``bursts`` times (as many as fit in ``limit`` durations)."""
+    bursts = max(1, min(bursts, (limit + 1) // (len(pulses) + 1) or 1))
+    out: list[int] = []
+    for index in range(bursts):
+        if index:
+            out.append(-abs(gap))
+        out += pulses
+    return ",".join(str(v) for v in out[:limit] if v)
 
 
 def result_command(result: DecodeResult | None) -> str | None:

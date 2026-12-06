@@ -49,8 +49,8 @@ async def test_manual_device_sent_by_esp(hass, mock_serial_connection):
         result["flow_id"],
         {
             "device_type": "Switch",
-            "device_id": "Kaku_41_1",
-            "name": "Lamp",
+            "device_id": "RTS_123456_1",
+            "name": "Volet",
             "tx_via": "esphome",
         },
     )
@@ -143,3 +143,28 @@ async def test_esp_choice_needs_a_transmitter(hass, mock_serial_connection):
         },
     )
     assert result["errors"] == {"tx_via": "esp_not_configured"}
+
+
+async def test_rflink_protocol_sent_by_esp(hass, mock_serial_connection):
+    """A protocol of the gateway (Kaku) re-built for the ESP."""
+    calls = _esp(hass)
+    entry = await _setup(
+        hass,
+        {
+            "settings": dict(SETTINGS),
+            "switches": {"Kaku_00004d_1": {"name": "Lampe", "tx_via": "esphome"}},
+        },
+    )
+    written = mock_serial_connection["writer"].written
+    before = len(written)
+    reg = er.async_get(hass)
+    entity_id = reg.async_get_entity_id("switch", DOMAIN, "rflink_switch_Kaku_00004d_1")
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": entity_id}, blocking=True
+    )
+    assert len(calls) == 1
+    values = [int(v) for v in calls[0].data["code"].split(",")]
+    # Whole gateway transmission (9 frames) per RFLink repeat
+    assert values[:4] == [360, -1080, 360, -1080]
+    assert len(values) >= 449
+    assert not any(b"Kaku" in line for line in written[before:])

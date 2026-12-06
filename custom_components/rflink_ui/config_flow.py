@@ -394,8 +394,8 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
         return {
             TX_RFLINK: self._txt("RFLink gateway", "Passerelle RFLink"),
             TRANSPORT_ESPHOME: self._txt(
-                "ESPHome transmitter (ESP, EV1527 only)",
-                "Émetteur ESPHome (ESP, EV1527 uniquement)",
+                "ESPHome transmitter (ESP)",
+                "Émetteur ESPHome (ESP)",
             ),
         }
 

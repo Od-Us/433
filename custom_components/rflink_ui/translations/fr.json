@@ -350,7 +350,7 @@
       "not_a_command": "Ce signal est une mesure, pas une commande : il ne peut pas devenir un bouton.",
       "invalid_code": "Code ESPHome invalide (voir le message ci-dessous).",
       "esp_not_configured": "Aucun émetteur ESPHome configuré (Configurer > Réglages de la passerelle).",
-      "esp_not_encodable": "Ce protocole ne peut pas être reconstruit pour l'ESP (EV1527 uniquement) : choisissez la passerelle RFLink.",
+      "esp_not_encodable": "Ce protocole ne peut pas être reconstruit pour l'ESP (RFLink ne sait pas l'émettre non plus, ou l'ID / le bouton n'est pas au format de la passerelle) : choisissez la passerelle RFLink.",
       "rflink_not_possible": "RFLink ne sait pas émettre ce signal (protocole non décodé par RFLink) : choisissez l'ESP."
     },
     "abort": {

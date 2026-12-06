@@ -18,8 +18,8 @@ from .const import (
     OPT_SETTINGS,
     TRANSPORT_ESPHOME,
 )
-from .decoder import repeat_code
-from .encoder import command_esphome_code, command_parts
+from .decoder import esphome_code, repeat_code
+from .encoder import bursts_code, command_parts, command_signal
 from .hub import RFLinkCommandError, RFLinkHub
 
 
@@ -66,15 +66,29 @@ async def async_send_command(
     """
     command = command.strip()
     if via == TRANSPORT_ESPHOME:
-        code = command_esphome_code(command)
-        if code is None:
+        signal = command_signal(command)
+        if signal is None:
             parts = command_parts(command)
             protocol = parts[0] if parts else command
             raise HomeAssistantError(
-                f"Protocol {protocol} cannot be sent by ESPHome (EV1527 only): "
+                f"Protocol {protocol} cannot be re-built for the ESP: "
                 "choose the RFLink transmitter for this device"
             )
-        await async_send_esphome(hass, options.get(OPT_SETTINGS, {}), code, esp_repeats)
+        pulses, complete = signal
+        if not pulses:
+            return  # accepted by the gateway without transmission
+        settings = options.get(OPT_SETTINGS, {})
+        if complete:
+            # The gateway's whole transmission, sent as many times as the
+            # gateway would be asked to send the command.
+            code = bursts_code(
+                pulses,
+                repeats or hub.repeats,
+                int(settings.get(CONF_ESP_GAP, DEFAULT_ESP_GAP)),
+            )
+            await async_send_esphome(hass, settings, code, 1)
+        else:
+            await async_send_esphome(hass, settings, esphome_code(pulses), esp_repeats)
         return
     try:
         await hub.async_send_command(command, repeats=repeats)

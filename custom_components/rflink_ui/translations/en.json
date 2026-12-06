@@ -350,7 +350,7 @@
       "not_a_command": "This signal is a measurement, not a command: it cannot be a button.",
       "invalid_code": "Invalid ESPHome code (see the message below).",
       "esp_not_configured": "No ESPHome transmitter configured (Configure > Gateway settings).",
-      "esp_not_encodable": "This protocol cannot be re-built for the ESP (EV1527 only): choose the RFLink gateway.",
+      "esp_not_encodable": "This protocol cannot be re-built for the ESP (not transmitted by RFLink either, or ID / switch not in the gateway's format): choose the RFLink gateway.",
       "rflink_not_possible": "RFLink cannot transmit this signal (protocol not decoded by RFLink): choose the ESP."
     },
     "abort": {
