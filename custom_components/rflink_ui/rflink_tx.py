@@ -297,6 +297,9 @@ def _tx_003(buf: _Buffer, wave: _Wave) -> bool:
         if home is None:
             return False
         address, x = _decimal_address(buf, 17)
+        if not 1 <= address <= 5:
+            # The gateway would send an empty frame: refuse instead.
+            return False
         bitstream = _ab400d_bits(home, address, buf.str2cmd(x) == VALUE_ON)
         (_tristate_send if impuls else _arc_send)(wave, bitstream)
         return True

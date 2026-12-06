@@ -11,7 +11,9 @@ enc = importlib.import_module(f"{PKG}.encoder")
 
 
 def _pairs(pulses, start, count, size):
-    return [tuple(pulses[start + i * size : start + (i + 1) * size]) for i in range(count)]
+    return [
+        tuple(pulses[start + i * size : start + (i + 1) * size]) for i in range(count)
+    ]
 
 
 def test_kaku_frame():
@@ -110,3 +112,25 @@ def test_bursts_code_limit():
     values = [int(v) for v in code.split(",")]
     assert len(values) <= 2000
     assert values.count(-7000) == 2  # 3 bursts fit
+
+
+def test_ab400d_round_trip_with_received_id():
+    # Received as 20;..;AB400D;ID=41;SWITCH=1;CMD=ON; -> house A, button 1
+    assert enc.normalize_command("10;AB400D;41;1;ON;") == "10;AB400D;000041;1;ON;"
+    pulses, complete = enc.command_signal("10;AB400D;41;1;ON;")
+    assert complete
+    floating = (360, -1080, 1080, -360)
+    bits = [1 if q == floating else 0 for q in _pairs(pulses, 0, 12, 4)]
+    value = sum(b << i for i, b in enumerate(bits))
+    # What the gateway's receiver expects for AB400D A1 ON (Sartano layout)
+    house = (~value & 0x1F) + 0x41
+    unit = {0x1E: 1, 0x1D: 2, 0x1B: 3, 0x17: 4, 0x0F: 5}[(value >> 5) & 0x1F]
+    assert (chr(house), unit, (value >> 10) & 3) == ("A", 1, 2)
+    off = enc.command_signal("10;AB400D;41;3;OFF;")[0]
+    bits = [1 if q == floating else 0 for q in _pairs(off, 0, 12, 4)]
+    value = sum(b << i for i, b in enumerate(bits))
+    assert ((value >> 5) & 0x1F, (value >> 10) & 3) == (0x1B, 1)
+    # Buttons 1 to 5 only
+    assert enc.command_signal("10;AB400D;41;6;ON;") is None
+    # Other protocols untouched
+    assert enc.normalize_command("10;NewKaku;00c142;1;ON;") == "10;NewKaku;00c142;1;ON;"

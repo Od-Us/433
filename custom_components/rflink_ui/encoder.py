@@ -68,6 +68,26 @@ def command_pulses(command: str) -> list[int] | None:
     return pulses
 
 
+# Protocols received with a 2-digit house code (``ID=41`` = house A) but sent
+# with a 6-digit one (``10;AB400D;000041;1;ON;``), as the gateway expects.
+SHORT_ID_PROTOCOLS = ("kaku", "ab400d", "impuls", "pt2262", "x10")
+
+
+def normalize_command(command: str) -> str:
+    """Command in the gateway's format: short house code IDs padded to 6 digits."""
+    parts = command_parts(command)
+    if parts is None:
+        return command.strip()
+    protocol, ident, switch, cmd = parts
+    if protocol.lower() in SHORT_ID_PROTOCOLS and len(ident) < 6:
+        try:
+            int(ident, 16)
+        except ValueError:
+            return command.strip()
+        ident = ident.zfill(6)
+    return f"10;{protocol};{ident};{switch};{cmd};"
+
+
 def command_signal(command: str) -> tuple[list[int], bool] | None:
     """(pulses, complete) for the command, None if it cannot be re-built.
 
@@ -77,7 +97,7 @@ def command_signal(command: str) -> tuple[list[int], bool] | None:
     pulses = command_pulses(command)
     if pulses is not None:
         return pulses, False
-    pulses = rflink_pulses(command)
+    pulses = rflink_pulses(normalize_command(command))
     if pulses is not None:
         return pulses, True
     return None
