@@ -7,6 +7,7 @@ from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.rflink_ui import DOMAIN
+from flow_paths import pick
 
 
 async def _setup(hass, options):
@@ -75,13 +76,7 @@ async def test_edit_in_place_does_not_change_state(hass, mock_serial_connection)
     assert hass.states.get("binary_sensor.door").state == "on"
     seen = _track(hass, "binary_sensor.door")
 
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"next_step_id": "edit"}
-    )
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"device_id": "[Binary Sensor] EV1527_0a1b2c_0"}
-    )
+    result = await pick(hass, entry, "edit", "[Binary Sensor] EV1527_0a1b2c_0")
     assert result["step_id"] == "edit_device"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
@@ -116,13 +111,9 @@ async def test_change_primary_id_in_place(hass, mock_serial_connection):
     )
     seen = _track(hass, "switch.lamp")
 
-    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await pick(hass, entry, "modify", "[Switch] Kaku_41_1")
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"next_step_id": "modify"}
-    )
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {"device_id": "[Switch] Kaku_41_1", "new_device_id": "Kaku_77_2"},
+        result["flow_id"], {"new_device_id": "Kaku_77_2"}
     )
     assert result["type"] == "create_entry"
     await hass.async_block_till_done()
@@ -147,6 +138,9 @@ async def test_learning_offers_additional_id(hass, mock_serial_connection):
 
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "add"}
+    )
+    result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "add_learned"}
     )
     result = await hass.config_entries.options.async_configure(
@@ -167,13 +161,7 @@ async def test_learning_offers_additional_id(hass, mock_serial_connection):
 
 async def test_edit_rejects_alias_of_other_device(hass, mock_serial_connection):
     entry = await _setup(hass, {"switches": {"Kaku_41_1": "Lamp", "Kaku_42_1": "Fan"}})
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"next_step_id": "edit"}
-    )
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"device_id": "[Switch] Kaku_41_1"}
-    )
+    result = await pick(hass, entry, "edit", "[Switch] Kaku_41_1")
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"name": "Lamp", "aliases": ["Kaku_42_1"]}
     )

@@ -333,6 +333,22 @@ class ManageFlowMixin:
 
     # -------------------------------------------------------------- steps
 
+    async def async_step_add(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """One entry to add anything: the user picks where the signal is."""
+        self._load_options()
+        return self.async_show_menu(
+            step_id="add",
+            menu_options=["add_learned", "remote", "add_manual", "add_unknown", "init"],
+        )
+
+    async def async_step_add_unknown(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """A signal nobody decodes: the radio monitor analyses it."""
+        return await self.async_step_monitor()
+
     async def async_step_manage(
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.ConfigFlowResult:
@@ -448,6 +464,8 @@ class ManageFlowMixin:
         options = ["manage_edit"]
         if self._buttons_of(device_id):
             options.append("manage_buttons")
+        if target[0] == "remote" or target[1] in TX_KEYS:
+            options.append("manage_add_buttons")
         if target[0] == "device":
             options.append("manage_change_id")
         options += ["manage_delete", "manage", "init"]
@@ -469,6 +487,19 @@ class ManageFlowMixin:
             return await self.async_step_edit_device()
         self._temp_device_id = target[1]
         return await self.async_step_edit_remote()
+
+    async def async_step_manage_add_buttons(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Learn buttons of a real remote straight onto this device."""
+        target = self._manage_target
+        if target[0] == "device":
+            self._remote_target = f"dev|{target[2]}"
+        else:
+            self._remote_target = f"remote|{target[1]}|{self._target_name(target)}"
+        self._remote_device_name = ""
+        self._remote_added = []
+        return await self.async_step_remote_listen()
 
     async def async_step_manage_buttons(
         self, user_input: dict[str, Any] | None = None

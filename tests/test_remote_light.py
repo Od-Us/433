@@ -6,6 +6,7 @@ from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.rflink_ui import DOMAIN
+from flow_paths import pick
 
 ON = "10;EV1527;0ABCDE;1;ON;"
 OFF = "10;EV1527;0ABCDE;2;ON;"
@@ -31,13 +32,7 @@ async def _setup(hass, options):
 
 
 async def _edit(hass, entry, button_id, data):
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"next_step_id": "edit"}
-    )
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"device_id": f"[cmd] {button_id}"}
-    )
+    result = await pick(hass, entry, "edit", f"[cmd] {button_id}")
     assert result["step_id"] == "edit_button"
     result = await hass.config_entries.options.async_configure(result["flow_id"], data)
     assert result["type"] == "create_entry", result.get("errors")
@@ -134,13 +129,7 @@ async def test_toggle_switch(hass, mock_serial_connection):
     assert hass.states.get(switch).state == "off"
 
     # Removing the switch's button
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"next_step_id": "remove"}
-    )
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"device_id": "[cmd] b_on"}
-    )
+    result = await pick(hass, entry, "remove", "[cmd] b_on")
     assert result["step_id"] == "delete_confirm"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"confirm": True}

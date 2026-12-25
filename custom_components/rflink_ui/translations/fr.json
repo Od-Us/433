@@ -42,16 +42,11 @@
         "title": "RF433Link",
         "menu_options": {
           "manage": "Gérer mes appareils (voir, modifier, boutons, supprimer)",
-          "add_learned": "Ajouter un appareil détecté",
-          "add_manual": "Ajouter un appareil manuellement",
-          "remote": "Apprendre les boutons d'une télécommande",
-          "edit": "Modifier un appareil ou un bouton (nom, ID, commande, réglages)",
-          "modify": "Changer l'ID principal d'un appareil",
-          "remove": "Supprimer un appareil, un bouton ou une télécommande virtuelle",
+          "add": "Ajouter un appareil, une télécommande ou des boutons",
           "monitor": "Moniteur des signaux (décodé / brut)",
+          "activity": "Activité radio et voisins bavards",
           "settings": "Réglages de la passerelle",
-          "backup": "Sauvegarder / restaurer la configuration",
-          "activity": "Activité radio et voisins bavards"
+          "backup": "Sauvegarder / restaurer la configuration"
         }
       },
       "add_learned": {
@@ -73,19 +68,6 @@
           "attach": "Ou l'ajouter comme bouton d'un appareil existant",
           "command": "Commande du bouton (si ajouté à un appareil existant)",
           "tx_via": "Émettre avec"
-        }
-      },
-      "modify": {
-        "title": "Changer l'ID principal d'un appareil",
-        "data": {
-          "device_id": "Appareil à modifier",
-          "new_device_id": "Nouvel identifiant RFLink (ex: Unitec_1a4a_4)"
-        }
-      },
-      "remove": {
-        "title": "Supprimer un appareil",
-        "data": {
-          "device_id": "Appareil"
         }
       },
       "light_options": {
@@ -138,12 +120,6 @@
         "description": "Déclencher des événements pour le bouton {button} seulement, ou pour tous les boutons de la télécommande {remote} ? Pour toute la télécommande, le bouton appuyé figure dans l'attribut `button` de l'événement.",
         "data": {
           "whole_remote": "Écouter tous les boutons de cette télécommande"
-        }
-      },
-      "edit": {
-        "title": "Modifier un appareil",
-        "data": {
-          "device_id": "Appareil à modifier"
         }
       },
       "edit_device": {
@@ -345,6 +321,7 @@
         "menu_options": {
           "manage_edit": "Modifier (nom, réglages, émetteur, répétitions)",
           "manage_buttons": "Boutons (modifier, tester, afficher comme lumière, supprimer)",
+          "manage_add_buttons": "Ajouter des boutons (appuyer sur la télécommande)",
           "manage_change_id": "Changer l'ID principal",
           "manage_delete": "Supprimer cet appareil",
           "manage": "Retour à la liste",
@@ -379,6 +356,17 @@
         "description": "{title}\n\n{details}\n\nUne sauvegarde est faite juste avant : **Sauvegarder / restaurer → Annuler la dernière suppression** permet de revenir en arrière.\n\n**Cochez la case pour supprimer. Sinon, rien n'est supprimé.**",
         "data": {
           "confirm": "Je confirme la suppression"
+        }
+      },
+      "add": {
+        "title": "Ajouter",
+        "description": "Où est le signal de ce que vous voulez ajouter ?\n\n- **Déjà capté** : l'appareil a émis récemment (un capteur qui envoie sa mesure, une télécommande sur laquelle vous venez d'appuyer). Vous le choisissez dans la liste, puis vous indiquez s'il devient un nouvel appareil, un ID de plus d'un appareil existant, ou un bouton d'un appareil existant.\n- **Apprendre une télécommande** : vous appuyez sur chaque bouton, l'un après l'autre ; chaque bouton devient un bouton dans Home Assistant (sur un nouvel appareil ou un appareil existant).\n- **Saisir l'ID** : vous connaissez l'identifiant RFLink (ex. `NewKaku_00c1a2_1`) ou la commande `10;…;`.\n- **Signal inconnu** : RFLink ne le reconnaît pas ; le moniteur radio l'analyse et peut créer un bouton émis par l'ESP.\n\nPour ajouter des boutons à un appareil existant, vous pouvez aussi passer par **Gérer mes appareils** → l'appareil → **Ajouter des boutons**.",
+        "menu_options": {
+          "add_learned": "Déjà capté par la passerelle (choisir dans la liste)",
+          "remote": "Apprendre une télécommande (j'appuie sur ses boutons)",
+          "add_manual": "Je saisis l'ID ou la commande",
+          "add_unknown": "Signal inconnu : l'analyser dans le moniteur radio",
+          "init": "Retour au menu principal"
         }
       }
     },

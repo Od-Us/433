@@ -113,6 +113,9 @@ async def test_options_flow_event_and_settings(hass, mock_serial_connection):
     # Add an event for every button of a remote
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "add"}
+    )
+    result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "add_manual"}
     )
     result = await hass.config_entries.options.async_configure(
@@ -130,6 +133,9 @@ async def test_options_flow_event_and_settings(hass, mock_serial_connection):
 
     # Duplicate / invalid ids are refused
     result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "add"}
+    )
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": "add_manual"}
     )

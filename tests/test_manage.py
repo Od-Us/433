@@ -156,3 +156,70 @@ async def test_change_id_keeps_buttons(hass, mock_serial_connection):
     await hass.async_block_till_done()
     assert "Kaku_43_1" in entry.options["switches"]
     assert entry.options["buttons"]["b_lamp"]["device_id"] == "Kaku_43_1"
+
+
+async def test_main_menu_and_add_menu(hass, mock_serial_connection):
+    entry = await _setup(hass, _options())
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["menu_options"] == [
+        "manage",
+        "add",
+        "monitor",
+        "activity",
+        "settings",
+        "backup",
+    ]
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "add"}
+    )
+    assert result["type"] == "menu" and result["step_id"] == "add"
+    assert "remote" in result["menu_options"]
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "add_unknown"}
+    )
+    assert result["step_id"] == "monitor"
+
+
+async def test_add_buttons_from_device_page(hass, mock_serial_connection):
+    entry = await _setup(hass, _options())
+    hub = entry.runtime_data.hub
+    result = await _open(hass, entry, "device|switches|Kaku_41_1")
+    assert "manage_add_buttons" in result["menu_options"]
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "manage_add_buttons"}
+    )
+    assert result["step_id"] == "remote_listen"
+    hub.handle_line("20;30;NewKaku;ID=00c3a01;SWITCH=2;CMD=OFF;")
+    await hass.async_block_till_done()
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"action": "listen"}
+    )
+    assert result["step_id"] == "remote_button"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"name": "Off 2", "action": "save_finish"}
+    )
+    assert result["type"] == "create_entry"
+    added = [b for b in entry.options["buttons"].values() if b["name"] == "Off 2"]
+    assert added[0]["device_id"] == "Kaku_41_1"
+    assert "device_name" not in added[0]
+
+
+async def test_add_buttons_to_virtual_remote(hass, mock_serial_connection):
+    entry = await _setup(hass, _options())
+    hub = entry.runtime_data.hub
+    result = await _open(hass, entry, "remote|remote_b_on")
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "manage_add_buttons"}
+    )
+    hub.handle_line("20;31;NewKaku;ID=00c3a01;SWITCH=3;CMD=ON;")
+    await hass.async_block_till_done()
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"action": "listen"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"name": "Trois", "action": "save_finish"}
+    )
+    assert result["type"] == "create_entry"
+    added = [b for b in entry.options["buttons"].values() if b["name"] == "Trois"]
+    assert added[0]["device_id"] == "remote_b_on"
+    assert added[0]["device_name"] == "Salon"

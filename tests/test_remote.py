@@ -7,6 +7,7 @@ from homeassistant.core import ServiceCall
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.rflink_ui import DOMAIN
+from flow_paths import open_step, pick
 
 ACTION = "esphome.rf433_esp8266_send_raw"
 FAN = (Path(__file__).parent / "fan_light_toggle.txt").read_text().strip()
@@ -22,10 +23,7 @@ async def _setup(hass, options):
 
 
 async def _menu(hass, entry, step):
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    return await hass.config_entries.options.async_configure(
-        result["flow_id"], {"next_step_id": step}
-    )
+    return await open_step(hass, entry, step)
 
 
 async def test_learn_mixed_remote(hass, mock_serial_connection):
@@ -253,10 +251,7 @@ async def test_edit_and_remove_buttons(hass, mock_serial_connection):
     entry = await _setup(hass, REMOTE)
 
     # Edit the command of an RFLink button
-    result = await _menu(hass, entry, "edit")
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"device_id": "[cmd] b1"}
-    )
+    result = await pick(hass, entry, "edit", "[cmd] b1")
     assert result["step_id"] == "edit_button"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
@@ -283,10 +278,7 @@ async def test_edit_and_remove_buttons(hass, mock_serial_connection):
     assert "Lampe éteinte" in state.attributes["event_types"]
 
     # Edit the code of an ESPHome button: checked
-    result = await _menu(hass, entry, "edit")
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"device_id": "[cmd] b3"}
-    )
+    result = await pick(hass, entry, "edit", "[cmd] b3")
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {
@@ -298,10 +290,7 @@ async def test_edit_and_remove_buttons(hass, mock_serial_connection):
     assert result["errors"] == {"signal": "invalid_code"}
 
     # Remove one button
-    result = await _menu(hass, entry, "remove")
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"device_id": "[cmd] b2"}
-    )
+    result = await pick(hass, entry, "remove", "[cmd] b2")
     assert result["step_id"] == "delete_confirm"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"confirm": True}
@@ -310,10 +299,7 @@ async def test_edit_and_remove_buttons(hass, mock_serial_connection):
     assert set(entry.options["buttons"]) == {"b1", "b3"}
 
     # Remove the whole virtual remote: buttons and event entity go away
-    result = await _menu(hass, entry, "remove")
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"device_id": "[remote] remote_b1"}
-    )
+    result = await pick(hass, entry, "remove", "[remote] remote_b1")
     assert result["step_id"] == "delete_confirm"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"confirm": True}
@@ -341,10 +327,7 @@ async def test_repetitions_per_remote_and_device(hass, mock_serial_connection):
     written = mock_serial_connection["writer"].written
 
     # Virtual remote: 3 RFLink sends, 2 ESPHome frames
-    result = await _menu(hass, entry, "edit")
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"device_id": "[remote] remote_b1"}
-    )
+    result = await pick(hass, entry, "edit", "[remote] remote_b1")
     assert result["step_id"] == "edit_remote"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
@@ -387,10 +370,7 @@ async def test_repetitions_per_remote_and_device(hass, mock_serial_connection):
     assert new[0]["tx_repeats"] == 3 and new[0]["tx_esp_repeats"] == 2
 
     # Configured device: its own value, used by its entities
-    result = await _menu(hass, entry, "edit")
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"device_id": "[Switch] Kaku_50_1"}
-    )
+    result = await pick(hass, entry, "edit", "[Switch] Kaku_50_1")
     assert result["step_id"] == "edit_device"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"name": "Lamp", "aliases": [], "tx_repeats": 4}

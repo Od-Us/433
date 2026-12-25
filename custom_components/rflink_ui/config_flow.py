@@ -513,12 +513,7 @@ class RFLinkOptionsFlowHandler(ManageFlowMixin, config_entries.OptionsFlow):
             step_id="init",
             menu_options=[
                 "manage",
-                "add_learned",
-                "add_manual",
-                "remote",
-                "edit",
-                "modify",
-                "remove",
+                "add",
                 "monitor",
                 "activity",
                 "settings",
@@ -2589,21 +2584,7 @@ class RFLinkOptionsFlowHandler(ManageFlowMixin, config_entries.OptionsFlow):
             },
         )
 
-    # ------------------------------------------------------ modify / remove
-
-    def _device_choices(self) -> dict[str, str]:
-        choices: dict[str, str] = {}
-        for key in DEVICE_OPTION_KEYS:
-            for dev_id, config in self.options[key].items():
-                choices[f"[{LABEL_BY_KEY[key]}] {dev_id}"] = (
-                    f"{device_config_name(config, dev_id)} ({LABEL_BY_KEY[key]}, {dev_id})"
-                )
-        return choices
-
-    @staticmethod
-    def _split_choice(selection: str) -> tuple[str, str]:
-        label, dev_id = selection[1:].split("] ", 1)
-        return TYPE_LABELS[label], dev_id
+    # ------------------------------------------------------ device helpers
 
     def _unique_ids(self, key: str, dev_id: str) -> list[tuple[str, str]]:
         """(platform, unique id) of the entities of a device."""
@@ -2626,35 +2607,6 @@ class RFLinkOptionsFlowHandler(ManageFlowMixin, config_entries.OptionsFlow):
         if cfg.get("device_name"):
             return f"remote|{device_id}|{cfg['device_name']}"
         return f"dev|{device_id}"
-
-    def _button_choices(self) -> dict[str, str]:
-        """Command buttons, labelled "device › button (how it is sent)"."""
-        devices = self._command_devices()
-        choices: dict[str, str] = {}
-        for button_id, cfg in self.options[OPT_BUTTONS].items():
-            if not isinstance(cfg, dict):
-                continue
-            device = devices.get(self._button_target(button_id, cfg), "?")
-            device = device.split(" (")[0]
-            how = (
-                "ESPHome"
-                if cfg.get("transport") == TRANSPORT_ESPHOME
-                else f"RFLink {cfg.get('command', '')}"
-            )
-            kind = cfg.get(CONF_ENTITY)
-            label = (
-                ("light", "lumière")
-                if kind == "light"
-                else ("switch", "interrupteur") if kind == "switch" else None
-            )
-            if cfg.get(CONF_OFF_OF):
-                label = ("off button", "bouton d'extinction")
-            en, fr = label or ("button", "bouton")
-            choices[f"[cmd] {button_id}"] = self._txt(
-                f"{device} › {cfg.get('name', button_id)} ({en}, {how})",
-                f"{device} › {cfg.get('name', button_id)} ({fr}, {how})",
-            )
-        return choices
 
     def _set_off_button(self, button_id: str, off_id: str | None) -> None:
         """Link (or unlink) the button turning off the light / switch."""
@@ -2726,18 +2678,6 @@ class RFLinkOptionsFlowHandler(ManageFlowMixin, config_entries.OptionsFlow):
                 target[key] = max(1, int(value))
             else:
                 target.pop(key, None)
-
-    def _remote_choices(self) -> dict[str, str]:
-        """Virtual remotes (devices created for command buttons)."""
-        remotes: dict[str, str] = {}
-        for button_id, cfg in self.options[OPT_BUTTONS].items():
-            if isinstance(cfg, dict) and cfg.get("device_name"):
-                device_id = cfg.get("device_id") or f"remote_{button_id}"
-                remotes[f"[remote] {device_id}"] = self._txt(
-                    f"{cfg['device_name']} (virtual remote)",
-                    f"{cfg['device_name']} (télécommande virtuelle)",
-                )
-        return remotes
 
     def _remote_buttons(self, device_id: str) -> list[dict[str, Any]]:
         return [
@@ -2912,30 +2852,6 @@ class RFLinkOptionsFlowHandler(ManageFlowMixin, config_entries.OptionsFlow):
                 "result": result_text,
             },
             errors=errors,
-        )
-
-    async def async_step_edit(
-        self, user_input: dict[str, Any] | None = None
-    ) -> config_entries.ConfigFlowResult:
-        """Choose the device (or command button) to edit."""
-        choices = (
-            self._device_choices() | self._remote_choices() | self._button_choices()
-        )
-        if not choices:
-            return self.async_abort(reason="no_configured_devices")
-        if user_input is not None:
-            selection = user_input["device_id"]
-            if selection.startswith("[remote] "):
-                self._temp_device_id = selection[9:]
-                return await self.async_step_edit_remote()
-            if selection.startswith("[cmd] "):
-                self._edit_button = selection[6:]
-                return await self.async_step_edit_button()
-            self._edit_key, self._temp_device_id = self._split_choice(selection)
-            return await self.async_step_edit_device()
-        return self.async_show_form(
-            step_id="edit",
-            data_schema=vol.Schema({vol.Required("device_id"): vol.In(choices)}),
         )
 
     async def async_step_edit_device(
@@ -3113,66 +3029,3 @@ class RFLinkOptionsFlowHandler(ManageFlowMixin, config_entries.OptionsFlow):
             if runtime is not None:
                 runtime.pending_renames[new_id] = old_id
         return None
-
-    async def async_step_modify(
-        self, user_input: dict[str, Any] | None = None
-    ) -> config_entries.ConfigFlowResult:
-        """Change the RFLink id of a device, keeping its entities and history."""
-        choices = self._device_choices()
-        if not choices:
-            return self.async_abort(reason="no_configured_devices")
-
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            key, old_id = self._split_choice(user_input["device_id"])
-            new_id = user_input["new_device_id"].strip()
-            if error := self._change_device_id(key, old_id, new_id):
-                errors["new_device_id"] = error
-            else:
-                return self._save()
-
-        return self.async_show_form(
-            step_id="modify",
-            data_schema=vol.Schema(
-                {
-                    vol.Required("device_id"): vol.In(choices),
-                    vol.Required("new_device_id"): str,
-                }
-            ),
-            errors=errors,
-        )
-
-    async def async_step_remove(
-        self, user_input: dict[str, Any] | None = None
-    ) -> config_entries.ConfigFlowResult:
-        """Remove a device or a command button."""
-        choices = self._device_choices() | self._button_choices()
-        remotes: dict[str, str] = {}
-        for button_id, cfg in self.options[OPT_BUTTONS].items():
-            if isinstance(cfg, dict) and cfg.get("device_name"):
-                device_id = cfg.get("device_id") or f"remote_{button_id}"
-                remotes[f"[remote] {device_id}"] = self._txt(
-                    f"{cfg['device_name']} (whole virtual remote, all its buttons)",
-                    f"{cfg['device_name']} (télécommande virtuelle entière, tous "
-                    "ses boutons)",
-                )
-        choices |= remotes
-        if not choices:
-            return self.async_abort(reason="no_configured_devices")
-
-        if user_input is not None:
-            selection = user_input["device_id"]
-            if selection.startswith("[cmd] "):
-                self._delete_target = ("button", selection[6:])
-            elif selection.startswith("[remote] "):
-                self._delete_target = ("remote", selection[9:])
-            else:
-                key, dev_id = self._split_choice(selection)
-                self._delete_target = ("device", key, dev_id)
-            self._delete_return = "init"
-            return await self.async_step_delete_confirm()
-
-        return self.async_show_form(
-            step_id="remove",
-            data_schema=vol.Schema({vol.Required("device_id"): vol.In(choices)}),
-        )

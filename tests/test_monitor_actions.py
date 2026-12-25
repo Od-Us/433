@@ -5,6 +5,7 @@ import asyncio
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.rflink_ui import DOMAIN
+from flow_paths import pick
 
 
 async def _setup(hass, options):
@@ -94,13 +95,7 @@ async def test_create_button_on_new_device(hass, mock_serial_connection):
     assert b"10;Kaku;41;1;ON;\n" in mock_serial_connection["writer"].written
 
     # Removing the command removes the entity
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"next_step_id": "remove"}
-    )
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"device_id": f"[cmd] {button_id}"}
-    )
+    result = await pick(hass, entry, "remove", f"[cmd] {button_id}")
     assert result["step_id"] == "delete_confirm"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"confirm": True}

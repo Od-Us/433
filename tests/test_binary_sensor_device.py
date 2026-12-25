@@ -13,6 +13,7 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.rflink_ui import DOMAIN
 from custom_components.rflink_ui.const import signal_update
+from flow_paths import pick
 
 
 async def test_binary_sensor_setup_and_updates(hass, mock_serial_connection):
@@ -158,6 +159,9 @@ async def test_options_flow_binary_sensors(hass, mock_serial_connection):
     assert result["type"] == "menu"
 
     result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "add"}
+    )
+    result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {"next_step_id": "add_manual"},
     )
@@ -198,6 +202,9 @@ async def test_options_flow_binary_sensors(hass, mock_serial_connection):
     )
 
     result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "add"}
+    )
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {"next_step_id": "add_learned"},
@@ -243,19 +250,9 @@ async def test_options_flow_binary_sensors(hass, mock_serial_connection):
     }
 
     # 3. Modify binary sensor
-    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await pick(hass, entry, "modify", "[Binary Sensor] Kaku_learned_bin")
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {"next_step_id": "modify"},
-    )
-    assert result["step_id"] == "modify"
-
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {
-            "device_id": "[Binary Sensor] Kaku_learned_bin",
-            "new_device_id": "Kaku_modified_bin",
-        },
+        result["flow_id"], {"new_device_id": "Kaku_modified_bin"}
     )
     assert result["type"] == "create_entry"
     assert "Kaku_learned_bin" not in entry.options["binary_sensors"]
@@ -265,19 +262,7 @@ async def test_options_flow_binary_sensors(hass, mock_serial_connection):
     )
 
     # 4. Remove binary sensor
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {"next_step_id": "remove"},
-    )
-    assert result["step_id"] == "remove"
-
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {
-            "device_id": "[Binary Sensor] Kaku_modified_bin",
-        },
-    )
+    result = await pick(hass, entry, "remove", "[Binary Sensor] Kaku_modified_bin")
     assert result["step_id"] == "delete_confirm"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"confirm": True}

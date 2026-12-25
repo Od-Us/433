@@ -7,6 +7,7 @@ from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.rflink_ui import DOMAIN
+from flow_paths import open_step, pick
 
 ACTION = "esphome.rf433_esp8266_send_raw"
 SETTINGS = {"esphome_action": ACTION, "esp_repeats": 1}
@@ -22,10 +23,7 @@ async def _setup(hass, options):
 
 
 async def _menu(hass, entry, step):
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    return await hass.config_entries.options.async_configure(
-        result["flow_id"], {"next_step_id": step}
-    )
+    return await open_step(hass, entry, step)
 
 
 def _esp(hass):
@@ -88,10 +86,7 @@ async def test_manual_device_sent_by_esp(hass, mock_serial_connection):
     assert hass.states.get(entity_id).state == "on"
 
     # Edit: back to the RFLink gateway
-    result = await _menu(hass, entry, "edit")
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"device_id": "[Switch] EV1527_0ABCDE_1"}
-    )
+    result = await pick(hass, entry, "edit", "[Switch] EV1527_0ABCDE_1")
     assert result["step_id"] == "edit_device"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"name": "Prise", "aliases": [], "tx_via": "rflink"}

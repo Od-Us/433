@@ -42,16 +42,11 @@
         "title": "RF433Link",
         "menu_options": {
           "manage": "Manage my devices (view, edit, buttons, delete)",
-          "add_learned": "Add recently detected device (Learning mode)",
-          "add_manual": "Add device manually",
-          "remote": "Learn the buttons of a remote",
-          "edit": "Edit a device or a button (name, ids, command, settings)",
-          "modify": "Change the primary ID of a device",
-          "remove": "Remove a device, a button or a virtual remote",
+          "add": "Add a device, a remote or buttons",
           "monitor": "Signal monitor (decoded / raw)",
+          "activity": "Radio activity and chatty neighbours",
           "settings": "Gateway settings",
-          "backup": "Backup / restore the configuration",
-          "activity": "Radio activity and chatty neighbours"
+          "backup": "Backup / restore the configuration"
         }
       },
       "add_learned": {
@@ -73,19 +68,6 @@
           "attach": "Or add it as a button of an existing device",
           "command": "Command of the button (when added to an existing device)",
           "tx_via": "Transmit with"
-        }
-      },
-      "modify": {
-        "title": "Change the primary ID of a device",
-        "data": {
-          "device_id": "Device to modify",
-          "new_device_id": "New RFLink ID (e.g. Unitec_1a4a_4)"
-        }
-      },
-      "remove": {
-        "title": "Remove Device",
-        "data": {
-          "device_id": "Device to remove"
         }
       },
       "light_options": {
@@ -138,12 +120,6 @@
         "description": "Fire events for button {button} only, or for every button of remote {remote}? With the whole remote, the pressed button is in the event's `button` attribute.",
         "data": {
           "whole_remote": "Listen to every button of this remote"
-        }
-      },
-      "edit": {
-        "title": "Edit a device",
-        "data": {
-          "device_id": "Device to edit"
         }
       },
       "edit_device": {
@@ -344,8 +320,9 @@
         "description": "{summary}",
         "menu_options": {
           "manage_edit": "Edit (name, settings, transmitter, repetitions)",
-          "manage_buttons": "Buttons (edit, test, show as light, delete)",
-          "manage_change_id": "Change the primary id",
+          "manage_buttons": "Buttons (edit, test, show as a light, delete)",
+          "manage_add_buttons": "Add buttons (press the remote)",
+          "manage_change_id": "Change the main id",
           "manage_delete": "Delete this device",
           "manage": "Back to the list",
           "init": "Main menu"
@@ -379,6 +356,17 @@
         "description": "{title}\n\n{details}\n\nA backup is written first: **Backup → Undo the last deletion** brings it back.\n\n**Tick the box to delete. Without it, nothing is deleted.**",
         "data": {
           "confirm": "I confirm the deletion"
+        }
+      },
+      "add": {
+        "title": "Add",
+        "description": "Where is the signal of what you want to add?\n\n- **Already received**: the device sent recently (a sensor reporting, a remote you just pressed). Pick it from the list, then say whether it becomes a new device, one more id of an existing device, or a button of an existing device.\n- **Learn a remote**: press each button in turn; each one becomes a button in Home Assistant (on a new or an existing device).\n- **Type the id**: you know the RFLink id (e.g. `NewKaku_00c1a2_1`) or the `10;…;` command.\n- **Unknown signal**: RFLink does not recognise it; the radio monitor analyses it and can create a button sent by the ESP.\n\nTo add buttons to an existing device you can also use **Manage my devices** → the device → **Add buttons**.",
+        "menu_options": {
+          "add_learned": "Already received by the gateway (pick from the list)",
+          "remote": "Learn a remote (I press its buttons)",
+          "add_manual": "I type the id or the command",
+          "add_unknown": "Unknown signal: analyse it in the radio monitor",
+          "init": "Back to the main menu"
         }
       }
     },

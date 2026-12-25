@@ -5,6 +5,7 @@ from homeassistant import config_entries
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.rflink_ui.config_flow import DOMAIN
+from flow_paths import pick
 
 
 async def test_config_flow_success(hass, mock_serial_connection):
@@ -60,6 +61,9 @@ async def test_options_flow_manual(hass, mock_serial_connection):
 
     # Select add_manual step
     result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "add"}
+    )
+    result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {"next_step_id": "add_manual"},
     )
@@ -93,6 +97,9 @@ async def test_options_flow_manual_cover(hass, mock_serial_connection):
     assert result["step_id"] == "init"
 
     # Select add_manual step
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "add"}
+    )
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {"next_step_id": "add_manual"},
@@ -144,6 +151,9 @@ async def test_options_flow_add_learned(hass, mock_serial_connection):
     # 1. Test adding a Switch (needs select_type step)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "add"}
+    )
+    result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {"next_step_id": "add_learned"},
     )
@@ -172,6 +182,9 @@ async def test_options_flow_add_learned(hass, mock_serial_connection):
     # 2. Test adding a Sensor (directly added, no select_type step)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "add"}
+    )
+    result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {"next_step_id": "add_learned"},
     )
@@ -191,6 +204,9 @@ async def test_options_flow_add_learned(hass, mock_serial_connection):
 
     # 3. Test adding a Cover (directly added from learned devices)
     result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "add"}
+    )
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {"next_step_id": "add_learned"},
@@ -227,42 +243,18 @@ async def test_options_flow_modify_and_remove(hass, mock_serial_connection):
     entry.add_to_hass(hass)
 
     # 1. Test Modify Switch
-    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await pick(hass, entry, "modify", "[Switch] Kaku_old_1")
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {"next_step_id": "modify"},
-    )
-    assert result["type"] == "form"
-    assert result["step_id"] == "modify"
-
-    # Modify the ID of the switch
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {
-            "device_id": "[Switch] Kaku_old_1",
-            "new_device_id": "Kaku_new_1",
-        },
+        result["flow_id"], {"new_device_id": "Kaku_new_1"}
     )
     assert result["type"] == "create_entry"
     assert "Kaku_old_1" not in entry.options["switches"]
     assert entry.options["switches"]["Kaku_new_1"] == "Old Switch"
 
     # 2. Test Modify Cover
-    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await pick(hass, entry, "modify", "[Cover] RTS_old_3")
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {"next_step_id": "modify"},
-    )
-    assert result["type"] == "form"
-    assert result["step_id"] == "modify"
-
-    # Modify the ID of the cover
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {
-            "device_id": "[Cover] RTS_old_3",
-            "new_device_id": "RTS_new_3",
-        },
+        result["flow_id"], {"new_device_id": "RTS_new_3"}
     )
     assert result["type"] == "create_entry"
     assert "RTS_old_3" not in entry.options["covers"]
@@ -272,21 +264,7 @@ async def test_options_flow_modify_and_remove(hass, mock_serial_connection):
     }
 
     # 3. Test Remove Sensor
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {"next_step_id": "remove"},
-    )
-    assert result["type"] == "form"
-    assert result["step_id"] == "remove"
-
-    # Remove the sensor
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {
-            "device_id": "[Sensor] Oregon_old_2",
-        },
-    )
+    result = await pick(hass, entry, "remove", "[Sensor] Oregon_old_2")
     assert result["step_id"] == "delete_confirm"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"confirm": True}
@@ -295,21 +273,7 @@ async def test_options_flow_modify_and_remove(hass, mock_serial_connection):
     assert "Oregon_old_2" not in entry.options["sensors"]
 
     # 4. Test Remove Cover
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {"next_step_id": "remove"},
-    )
-    assert result["type"] == "form"
-    assert result["step_id"] == "remove"
-
-    # Remove the cover
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {
-            "device_id": "[Cover] RTS_new_3",
-        },
-    )
+    result = await pick(hass, entry, "remove", "[Cover] RTS_new_3")
     assert result["step_id"] == "delete_confirm"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"confirm": True}
@@ -417,6 +381,9 @@ async def test_options_flow_manual_light(hass, mock_serial_connection):
 
     # Select add_manual step
     result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "add"}
+    )
+    result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {"next_step_id": "add_manual"},
     )
@@ -467,6 +434,9 @@ async def test_options_flow_add_learned_light(hass, mock_serial_connection):
     result = await hass.config_entries.options.async_init(entry.entry_id)
 
     # Select add_learned step
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "add"}
+    )
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {"next_step_id": "add_learned"},
