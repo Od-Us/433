@@ -17,6 +17,7 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from .const import (
+    CONF_RELAY_FROM,
     CONF_TX_ESP_REPEATS,
     CONF_TX_REPEATS,
     CONF_TX_VIA,
@@ -480,10 +481,11 @@ def known_owners(
     if command:
         wanted = command.strip().upper()
         for button_id, cfg in options.get(OPT_BUTTONS, {}).items():
-            if (
-                isinstance(cfg, Mapping)
-                and str(cfg.get("command") or "").strip().upper() == wanted
-            ):
+            if not isinstance(cfg, Mapping):
+                continue
+            # The button's own signal, or a signal relayed by the button.
+            heard = [cfg.get("command"), *(cfg.get(CONF_RELAY_FROM) or [])]
+            if wanted in {str(c or "").strip().upper() for c in heard}:
                 owners.add(str(cfg.get("device_id") or f"remote_{button_id}"))
     return owners
 

@@ -54,6 +54,7 @@ from .const import (
     CONF_ESPHOME_ACTION,
     CONF_OFF_BUTTON,
     CONF_OFF_OF,
+    CONF_RELAY_FROM,
     CONF_REPEATS,
     CONF_TX_ESP_REPEATS,
     CONF_TX_REPEATS,
@@ -2778,7 +2779,12 @@ class RFLinkOptionsFlowHandler(ManageFlowMixin, config_entries.OptionsFlow):
                 result_text = await self._async_remote_test(signal)
             elif not errors:
                 new: dict[str, Any] = {"name": values["name"]} | signal
-                for key in (CONF_TX_REPEATS, CONF_TX_ESP_REPEATS, CONF_OFF_OF):
+                for key in (
+                    CONF_TX_REPEATS,
+                    CONF_TX_ESP_REPEATS,
+                    CONF_OFF_OF,
+                    CONF_RELAY_FROM,
+                ):
                     if key in cfg:
                         new[key] = cfg[key]
                 off_id = None

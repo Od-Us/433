@@ -57,6 +57,7 @@ from .const import (
 from .devices import command_from_packet, known_owners
 from .hub import RFLinkHub
 from .protocol import SENSOR_FIELDS, Packet
+from .relay import Relay
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -264,6 +265,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: RFLinkConfigEntry) -> bo
     entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _stop))
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    Relay(hass, entry).start()
     entry.async_on_unload(entry.add_update_listener(update_listener))
     return True
 

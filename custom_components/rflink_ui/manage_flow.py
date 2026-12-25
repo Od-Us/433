@@ -16,6 +16,12 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.const import CONF_PORT
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.selector import (
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+)
 from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
@@ -31,6 +37,7 @@ from .const import (
     CONF_ENTITY,
     CONF_OFF_BUTTON,
     CONF_OFF_OF,
+    CONF_RELAY_FROM,
     CONF_TX_ESP_REPEATS,
     CONF_TX_REPEATS,
     CONF_TX_VIA,
@@ -42,7 +49,7 @@ from .const import (
     TX_KEYS,
     device_config_name,
 )
-from .devices import device_aliases
+from .devices import command_from_packet, device_aliases, valid_command
 from .entity import find_device
 
 UNDO_MARK = "avant-suppression"
@@ -537,13 +544,106 @@ class ManageFlowMixin:
                 self._txt("Turned off by: ", "Éteint par : ")
                 + str(self.options[OPT_BUTTONS][off_id].get("name", off_id))
             )
+        if relays := cfg.get(CONF_RELAY_FROM):
+            summary.append(
+                self._txt("Relays: ", "Relais : ") + ", ".join(f"`{c}`" for c in relays)
+            )
         return self.async_show_menu(
             step_id="manage_button",
-            menu_options=["edit_button", "manage_button_delete", "manage_device"],
+            menu_options=[
+                "edit_button",
+                "manage_relay",
+                "manage_button_delete",
+                "manage_device",
+            ],
             description_placeholders={
                 "name": str(cfg.get("name", self._edit_button)),
                 "summary": "\n".join(summary),
             },
+        )
+
+    def _received_commands(self) -> dict[str, str]:
+        """Commands decoded recently by the gateway, newest first."""
+        hub = self._hub()
+        seen: dict[str, str] = {}
+        for entry in reversed(list(hub.history) if hub else []):
+            if entry.get("dir") == "out" or entry.get("kind") != "device":
+                continue
+            fields = entry.get("fields") or {}
+            command = command_from_packet(entry.get("protocol"), fields)
+            if command and command not in seen:
+                when = entry.get("ts")
+                seen[
+                    command
+                ] = f"{command} — {entry.get('device_id', '')} " f"{fields.get('CMD', '')}".rstrip() + (
+                    f" ({self._fmt_ts(float(when))})" if when else ""
+                )
+            if len(seen) >= 20:
+                break
+        return seen
+
+    async def async_step_manage_relay(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Received signals that make this button transmit (relay mode)."""
+        button_id = self._edit_button
+        cfg = self.options[OPT_BUTTONS].get(button_id)
+        if not isinstance(cfg, dict):
+            return await self.async_step_manage_device()
+        own = str(cfg.get("command") or "").strip().upper()
+        current = [str(c) for c in cfg.get(CONF_RELAY_FROM) or []]
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            chosen = [
+                c.strip() for c in user_input.get(CONF_RELAY_FROM) or [] if c.strip()
+            ]
+            current = chosen
+            if not user_input.get("refresh"):
+                if any(not valid_command(c) for c in chosen):
+                    errors[CONF_RELAY_FROM] = "invalid_command"
+                elif any(c.upper() == own for c in chosen):
+                    errors[CONF_RELAY_FROM] = "relay_loop"
+                else:
+                    buttons = self.options[OPT_BUTTONS]
+                    new = {k: v for k, v in cfg.items() if k != CONF_RELAY_FROM}
+                    if chosen:
+                        new[CONF_RELAY_FROM] = list(dict.fromkeys(chosen))
+                    buttons[button_id] = new
+                    return self._save()
+        received = {
+            c: label
+            for c, label in self._received_commands().items()
+            if c.upper() != own
+        }
+        options = [
+            SelectOptionDict(value=c, label=received.get(c, c)) for c in current
+        ] + [
+            SelectOptionDict(value=c, label=label)
+            for c, label in received.items()
+            if c not in current
+        ]
+        return self.async_show_form(
+            step_id="manage_relay",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional(CONF_RELAY_FROM, default=current): SelectSelector(
+                        SelectSelectorConfig(
+                            options=options,
+                            multiple=True,
+                            custom_value=True,
+                            mode=SelectSelectorMode.DROPDOWN,
+                        )
+                    ),
+                    vol.Optional("refresh", default=False): bool,
+                }
+            ),
+            description_placeholders={
+                "name": str(cfg.get("name", button_id)),
+                "own": str(
+                    cfg.get("command") or self._txt("raw ESP code", "code brut ESP")
+                ),
+            },
+            errors=errors,
         )
 
     async def async_step_manage_button_delete(

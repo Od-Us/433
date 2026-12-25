@@ -340,6 +340,7 @@
         "description": "{summary}",
         "menu_options": {
           "edit_button": "Edit (name, signal, device, shown as, test)",
+          "manage_relay": "Relay: received signals that press this button",
           "manage_button_delete": "Delete this button",
           "manage_device": "Back to the device"
         }
@@ -368,6 +369,14 @@
           "add_unknown": "Unknown signal: analyse it in the radio monitor",
           "init": "Back to the main menu"
         }
+      },
+      "manage_relay": {
+        "title": "Relay — {name}",
+        "description": "When the gateway receives one of the signals chosen here, this button transmits its own signal ({own}), through the RFLink gateway or the ESP as set for it.\n\nThe list offers the latest received signals. Press the source remote, then tick **Refresh** and submit to see it. You can also type a `10;Protocol;ID;Switch;Command;` command.\n\nOnly signals decoded by RFLink can trigger (no debug mode needed). A button cannot trigger itself. Above 10 relays in 10 s the relay pauses for 1 minute to stop a loop.",
+        "data": {
+          "relay_from": "Received signals that press this button",
+          "refresh": "Refresh the list (without saving)"
+        }
       }
     },
     "error": {
@@ -390,7 +399,8 @@
       "invalid_code": "Invalid ESPHome code (see the message below).",
       "esp_not_configured": "No ESPHome transmitter configured (Configure > Gateway settings).",
       "esp_not_encodable": "This protocol cannot be re-built for the ESP (not transmitted by RFLink either, or ID / switch not in the gateway's format): choose the RFLink gateway.",
-      "rflink_not_possible": "RFLink cannot transmit this signal (protocol not decoded by RFLink): choose the ESP."
+      "rflink_not_possible": "RFLink cannot transmit this signal (protocol not decoded by RFLink): choose the ESP.",
+      "relay_loop": "This is the signal the button transmits: it would trigger itself in a loop."
     },
     "abort": {
       "already_configured": "This device is already configured.",

@@ -88,6 +88,8 @@ def signal_command_rx(entry_id: str) -> str:
 # ``off_button`` = id of the button turning it off (none: same signal, toggle);
 # that button carries ``off_of`` = id of the light / switch and is not shown.
 CONF_ENTITY = "entity"
+# Relay mode: received commands (``10;...;``) that press the button.
+CONF_RELAY_FROM = "relay_from"
 CONF_OFF_BUTTON = "off_button"
 CONF_OFF_OF = "off_of"
 REMOTE_ENTITY_UNIQUE_ID_PREFIX = "rflink_remote_entity_"

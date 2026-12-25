@@ -340,6 +340,7 @@
         "description": "{summary}",
         "menu_options": {
           "edit_button": "Modifier (nom, signal, appareil, affichage, tester)",
+          "manage_relay": "Relais : signaux reçus qui déclenchent ce bouton",
           "manage_button_delete": "Supprimer ce bouton",
           "manage_device": "Retour à l'appareil"
         }
@@ -368,6 +369,14 @@
           "add_unknown": "Signal inconnu : l'analyser dans le moniteur radio",
           "init": "Retour au menu principal"
         }
+      },
+      "manage_relay": {
+        "title": "Relais — {name}",
+        "description": "Quand la passerelle reçoit l'un des signaux choisis ici, ce bouton émet son propre signal ({own}), par la passerelle RFLink ou par l'ESP selon son réglage.\n\nLa liste propose les derniers signaux reçus. Appuyez sur la télécommande source, puis cochez **Actualiser** et validez pour la voir apparaître. Vous pouvez aussi saisir une commande `10;Protocole;ID;Bouton;Commande;`.\n\nSeuls les signaux décodés par RFLink peuvent servir de déclencheur (le mode debug n'est pas nécessaire). Un bouton ne peut pas se déclencher lui-même. Si plus de 10 relais ont lieu en 10 s, le relais se met en pause 1 minute pour éviter une boucle.",
+        "data": {
+          "relay_from": "Signaux reçus qui déclenchent ce bouton",
+          "refresh": "Actualiser la liste (sans enregistrer)"
+        }
       }
     },
     "error": {
@@ -390,7 +399,8 @@
       "invalid_code": "Code ESPHome invalide (voir le message ci-dessous).",
       "esp_not_configured": "Aucun émetteur ESPHome configuré (Configurer > Réglages de la passerelle).",
       "esp_not_encodable": "Ce protocole ne peut pas être reconstruit pour l'ESP (RFLink ne sait pas l'émettre non plus, ou l'ID / le bouton n'est pas au format de la passerelle) : choisissez la passerelle RFLink.",
-      "rflink_not_possible": "RFLink ne sait pas émettre ce signal (protocole non décodé par RFLink) : choisissez l'ESP."
+      "rflink_not_possible": "RFLink ne sait pas émettre ce signal (protocole non décodé par RFLink) : choisissez l'ESP.",
+      "relay_loop": "Ce signal est celui que le bouton émet : il se déclencherait lui-même en boucle."
     },
     "abort": {
       "already_configured": "Cet appareil est déjà configuré.",
