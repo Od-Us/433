@@ -41,6 +41,7 @@
       "init": {
         "title": "RF433Link",
         "menu_options": {
+          "manage": "Gérer mes appareils (voir, modifier, boutons, supprimer)",
           "add_learned": "Ajouter un appareil détecté",
           "add_manual": "Ajouter un appareil manuellement",
           "remote": "Apprendre les boutons d'une télécommande",
@@ -228,7 +229,8 @@
         "description": "Enregistrez les appareils, ID supplémentaires, boutons de commande et réglages de cette passerelle dans un fichier JSON, ou restaurez-les (sur cette passerelle ou une autre).\n\nLes sauvegardes de Home Assistant contiennent déjà cette configuration ; ces fichiers servent à la déplacer, la copier vers une autre passerelle ou en garder une copie lisible. L'action `rflink_ui.backup` sauvegarde toutes les passerelles (utilisable dans une automatisation).",
         "menu_options": {
           "backup_export": "Exporter (sauvegarder) la configuration",
-          "backup_import": "Importer (restaurer) une sauvegarde"
+          "backup_import": "Importer (restaurer) une sauvegarde",
+          "backup_undo": "Annuler la dernière suppression"
         }
       },
       "backup_export": {
@@ -329,6 +331,55 @@
         "data": {
           "close": "Revenir au menu"
         }
+      },
+      "manage": {
+        "title": "Gérer mes appareils",
+        "description": "{count} appareil(s) et télécommande(s). Choisissez-en un pour afficher sa fiche.",
+        "data": {
+          "device": "Appareil"
+        }
+      },
+      "manage_device": {
+        "title": "{name}",
+        "description": "{summary}",
+        "menu_options": {
+          "manage_edit": "Modifier (nom, réglages, émetteur, répétitions)",
+          "manage_buttons": "Boutons (modifier, tester, afficher comme lumière, supprimer)",
+          "manage_change_id": "Changer l'ID principal",
+          "manage_delete": "Supprimer cet appareil",
+          "manage": "Retour à la liste",
+          "init": "Menu principal"
+        }
+      },
+      "manage_buttons": {
+        "title": "Boutons de {name}",
+        "description": "Choisissez un bouton.",
+        "data": {
+          "button": "Bouton"
+        }
+      },
+      "manage_button": {
+        "title": "{name}",
+        "description": "{summary}",
+        "menu_options": {
+          "edit_button": "Modifier (nom, signal, appareil, affichage, tester)",
+          "manage_button_delete": "Supprimer ce bouton",
+          "manage_device": "Retour à l'appareil"
+        }
+      },
+      "manage_change_id": {
+        "title": "Changer l'ID de {name}",
+        "description": "ID actuel : `{device_id}`. Les entités et l'historique sont conservés ; les boutons rattachés à l'appareil le suivent.",
+        "data": {
+          "new_device_id": "Nouvel ID"
+        }
+      },
+      "delete_confirm": {
+        "title": "Supprimer ?",
+        "description": "{title}\n\n{details}\n\nUne sauvegarde est faite juste avant : **Sauvegarder / restaurer → Annuler la dernière suppression** permet de revenir en arrière.\n\n**Cochez la case pour supprimer. Sinon, rien n'est supprimé.**",
+        "data": {
+          "confirm": "Je confirme la suppression"
+        }
       }
     },
     "error": {
@@ -358,7 +409,8 @@
       "no_configured_devices": "Aucun appareil configuré.",
       "not_loaded": "La passerelle n'est pas chargée.",
       "backup_done": "Sauvegarde terminée.",
-      "backup_cancelled": "Restauration annulée, rien n'a changé."
+      "backup_cancelled": "Restauration annulée, rien n'a changé.",
+      "no_undo": "Aucune suppression à annuler (pas de sauvegarde faite avant une suppression)."
     }
   },
   "entity": {

@@ -117,6 +117,7 @@ from .devices import (
 from .encoder import can_send_by_esphome, result_command
 from .entity import find_device
 from .hub import RFLinkCommandError
+from .manage_flow import ManageFlowMixin
 from .protocol import SENSOR_FIELDS, TYPE_COVER, TYPE_SENSOR, TYPE_SWITCH
 from .transmit import async_send_command
 
@@ -302,7 +303,7 @@ class RFLinkTransmitterConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             pass
 
 
-class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
+class RFLinkOptionsFlowHandler(ManageFlowMixin, config_entries.OptionsFlow):
     """Manage the RF devices of a gateway."""
 
     def __init__(self) -> None:
@@ -511,6 +512,7 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
         return self.async_show_menu(
             step_id="init",
             menu_options=[
+                "manage",
                 "add_learned",
                 "add_manual",
                 "remote",
@@ -1941,7 +1943,8 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.ConfigFlowResult:
         return self.async_show_menu(
-            step_id="backup", menu_options=["backup_export", "backup_import"]
+            step_id="backup",
+            menu_options=["backup_export", "backup_import", "backup_undo"],
         )
 
     async def async_step_backup_export(
@@ -3075,6 +3078,42 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
             new["off_delay"] = user_input.get("off_delay") or None
         return new
 
+    def _change_device_id(self, key: str, old_id: str, new_id: str) -> str | None:
+        """Give a device a new primary id, keeping entities and history.
+
+        Returns an error key, or None once done (options still to be saved).
+        """
+        owner = id_index(self.options).get(new_id)
+        if new_id != old_id and owner is not None and owner != (key, old_id):
+            return "already_configured"
+        if not _valid_id(key, new_id):
+            return "invalid_device_id"
+        dev_reg = dr.async_get(self.hass)
+        ent_reg = er.async_get(self.hass)
+        if dev := find_device(self.hass, self.config_entry.entry_id, old_id):
+            dev_reg.async_update_device(dev.id, new_identifiers={(DOMAIN, new_id)})
+        for (platform, old_uid), (_, new_uid) in zip(
+            self._unique_ids(key, old_id), self._unique_ids(key, new_id)
+        ):
+            if entity_id := ent_reg.async_get_entity_id(platform, DOMAIN, old_uid):
+                ent_reg.async_update_entity(entity_id, new_unique_id=new_uid)
+        config = self.options[key].pop(old_id)
+        if new_id in device_aliases(config):
+            # Promote an additional id to primary id.
+            config = with_aliases(
+                config, [a for a in device_aliases(config) if a != new_id]
+            )
+        self.options[key][new_id] = config
+        if new_id != old_id:
+            # Buttons attached to the device follow it.
+            for cfg in self.options[OPT_BUTTONS].values():
+                if isinstance(cfg, dict) and cfg.get("device_id") == old_id:
+                    cfg["device_id"] = new_id
+            runtime = getattr(self.config_entry, "runtime_data", None)
+            if runtime is not None:
+                runtime.pending_renames[new_id] = old_id
+        return None
+
     async def async_step_modify(
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.ConfigFlowResult:
@@ -3087,36 +3126,9 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
         if user_input is not None:
             key, old_id = self._split_choice(user_input["device_id"])
             new_id = user_input["new_device_id"].strip()
-            owner = id_index(self.options).get(new_id)
-            if new_id != old_id and owner is not None and owner != (key, old_id):
-                errors["new_device_id"] = "already_configured"
-            elif not _valid_id(key, new_id):
-                errors["new_device_id"] = "invalid_device_id"
+            if error := self._change_device_id(key, old_id, new_id):
+                errors["new_device_id"] = error
             else:
-                dev_reg = dr.async_get(self.hass)
-                ent_reg = er.async_get(self.hass)
-                if dev := find_device(self.hass, self.config_entry.entry_id, old_id):
-                    dev_reg.async_update_device(
-                        dev.id, new_identifiers={(DOMAIN, new_id)}
-                    )
-                for (platform, old_uid), (_, new_uid) in zip(
-                    self._unique_ids(key, old_id), self._unique_ids(key, new_id)
-                ):
-                    if entity_id := ent_reg.async_get_entity_id(
-                        platform, DOMAIN, old_uid
-                    ):
-                        ent_reg.async_update_entity(entity_id, new_unique_id=new_uid)
-                config = self.options[key].pop(old_id)
-                if new_id in device_aliases(config):
-                    # Promote an additional id to primary id.
-                    config = with_aliases(
-                        config, [a for a in device_aliases(config) if a != new_id]
-                    )
-                self.options[key][new_id] = config
-                if new_id != old_id:
-                    runtime = getattr(self.config_entry, "runtime_data", None)
-                    if runtime is not None:
-                        runtime.pending_renames[new_id] = old_id
                 return self._save()
 
         return self.async_show_form(
@@ -3151,22 +3163,14 @@ class RFLinkOptionsFlowHandler(config_entries.OptionsFlow):
         if user_input is not None:
             selection = user_input["device_id"]
             if selection.startswith("[cmd] "):
-                self._set_off_button(selection[6:], None)
-                self._release_off_button(selection[6:])
-                self.options[OPT_BUTTONS].pop(selection[6:], None)
-                return self._save()
-            if selection.startswith("[remote] "):
-                device_id = selection[9:]
-                for button_id, cfg in list(self.options[OPT_BUTTONS].items()):
-                    if (
-                        isinstance(cfg, dict)
-                        and (cfg.get("device_id") or f"remote_{button_id}") == device_id
-                    ):
-                        del self.options[OPT_BUTTONS][button_id]
-                return self._save()
-            key, dev_id = self._split_choice(selection)
-            self.options[key].pop(dev_id, None)
-            return self._save()
+                self._delete_target = ("button", selection[6:])
+            elif selection.startswith("[remote] "):
+                self._delete_target = ("remote", selection[9:])
+            else:
+                key, dev_id = self._split_choice(selection)
+                self._delete_target = ("device", key, dev_id)
+            self._delete_return = "init"
+            return await self.async_step_delete_confirm()
 
         return self.async_show_form(
             step_id="remove",

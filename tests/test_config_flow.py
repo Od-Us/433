@@ -287,6 +287,10 @@ async def test_options_flow_modify_and_remove(hass, mock_serial_connection):
             "device_id": "[Sensor] Oregon_old_2",
         },
     )
+    assert result["step_id"] == "delete_confirm"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"confirm": True}
+    )
     assert result["type"] == "create_entry"
     assert "Oregon_old_2" not in entry.options["sensors"]
 
@@ -305,6 +309,10 @@ async def test_options_flow_modify_and_remove(hass, mock_serial_connection):
         {
             "device_id": "[Cover] RTS_new_3",
         },
+    )
+    assert result["step_id"] == "delete_confirm"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"confirm": True}
     )
     assert result["type"] == "create_entry"
     assert "RTS_new_3" not in entry.options["covers"]

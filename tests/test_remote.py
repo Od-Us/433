@@ -302,6 +302,10 @@ async def test_edit_and_remove_buttons(hass, mock_serial_connection):
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"device_id": "[cmd] b2"}
     )
+    assert result["step_id"] == "delete_confirm"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"confirm": True}
+    )
     assert result["type"] == "create_entry"
     assert set(entry.options["buttons"]) == {"b1", "b3"}
 
@@ -309,6 +313,10 @@ async def test_edit_and_remove_buttons(hass, mock_serial_connection):
     result = await _menu(hass, entry, "remove")
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"device_id": "[remote] remote_b1"}
+    )
+    assert result["step_id"] == "delete_confirm"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"confirm": True}
     )
     assert result["type"] == "create_entry"
     await hass.async_block_till_done()

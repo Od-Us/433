@@ -278,5 +278,9 @@ async def test_options_flow_binary_sensors(hass, mock_serial_connection):
             "device_id": "[Binary Sensor] Kaku_modified_bin",
         },
     )
+    assert result["step_id"] == "delete_confirm"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"confirm": True}
+    )
     assert result["type"] == "create_entry"
     assert "Kaku_modified_bin" not in entry.options["binary_sensors"]

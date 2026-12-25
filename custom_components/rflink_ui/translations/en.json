@@ -41,6 +41,7 @@
       "init": {
         "title": "RF433Link",
         "menu_options": {
+          "manage": "Manage my devices (view, edit, buttons, delete)",
           "add_learned": "Add recently detected device (Learning mode)",
           "add_manual": "Add device manually",
           "remote": "Learn the buttons of a remote",
@@ -228,7 +229,8 @@
         "description": "Save the devices, additional ids, command buttons and settings of this gateway to a JSON file, or restore them (on this gateway or another one).\n\nHome Assistant's own backups also contain this configuration; these files are for moving it, copying it to another gateway or keeping a readable copy. The `rflink_ui.backup` action writes a backup of every gateway (usable in an automation).",
         "menu_options": {
           "backup_export": "Export (save) the configuration",
-          "backup_import": "Import (restore) a backup"
+          "backup_import": "Import (restore) a backup",
+          "backup_undo": "Undo the last deletion"
         }
       },
       "backup_export": {
@@ -329,6 +331,55 @@
         "data": {
           "close": "Back to the menu"
         }
+      },
+      "manage": {
+        "title": "Manage my devices",
+        "description": "{count} device(s) and virtual remote(s). Choose one to see its page.",
+        "data": {
+          "device": "Device"
+        }
+      },
+      "manage_device": {
+        "title": "{name}",
+        "description": "{summary}",
+        "menu_options": {
+          "manage_edit": "Edit (name, settings, transmitter, repetitions)",
+          "manage_buttons": "Buttons (edit, test, show as light, delete)",
+          "manage_change_id": "Change the primary id",
+          "manage_delete": "Delete this device",
+          "manage": "Back to the list",
+          "init": "Main menu"
+        }
+      },
+      "manage_buttons": {
+        "title": "Buttons of {name}",
+        "description": "Choose a button.",
+        "data": {
+          "button": "Button"
+        }
+      },
+      "manage_button": {
+        "title": "{name}",
+        "description": "{summary}",
+        "menu_options": {
+          "edit_button": "Edit (name, signal, device, shown as, test)",
+          "manage_button_delete": "Delete this button",
+          "manage_device": "Back to the device"
+        }
+      },
+      "manage_change_id": {
+        "title": "Change the id of {name}",
+        "description": "Current id: `{device_id}`. Entities and history are kept; buttons attached to the device follow it.",
+        "data": {
+          "new_device_id": "New id"
+        }
+      },
+      "delete_confirm": {
+        "title": "Delete?",
+        "description": "{title}\n\n{details}\n\nA backup is written first: **Backup → Undo the last deletion** brings it back.\n\n**Tick the box to delete. Without it, nothing is deleted.**",
+        "data": {
+          "confirm": "I confirm the deletion"
+        }
       }
     },
     "error": {
@@ -358,7 +409,8 @@
       "no_configured_devices": "No devices configured.",
       "not_loaded": "The gateway is not loaded.",
       "backup_done": "Backup done.",
-      "backup_cancelled": "Restore cancelled, nothing changed."
+      "backup_cancelled": "Restore cancelled, nothing changed.",
+      "no_undo": "No deletion to undo (no backup made before a deletion)."
     }
   },
   "entity": {

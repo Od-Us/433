@@ -141,6 +141,10 @@ async def test_toggle_switch(hass, mock_serial_connection):
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"device_id": "[cmd] b_on"}
     )
+    assert result["step_id"] == "delete_confirm"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"confirm": True}
+    )
     await hass.async_block_till_done()
     assert (
         reg.async_get_entity_id("switch", DOMAIN, "rflink_remote_entity_b_on") is None

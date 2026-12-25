@@ -101,6 +101,10 @@ async def test_create_button_on_new_device(hass, mock_serial_connection):
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"device_id": f"[cmd] {button_id}"}
     )
+    assert result["step_id"] == "delete_confirm"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"confirm": True}
+    )
     await hass.async_block_till_done()
     assert hass.states.get("button.garage_remote_garage_on") is None
 
