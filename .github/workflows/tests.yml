@@ -24,7 +24,13 @@ jobs:
           python -m pip install --upgrade pip
           # pytest-homeassistant-custom-component pins a matching homeassistant
           pip install pytest-homeassistant-custom-component serialx rf-protocols pyserial pyserial-asyncio pyserial-asyncio-fast
-          pip freeze | grep -iE "^(homeassistant|pytest-homeassistant|pytest)==" | tee versions.txt
+          # Align the Bluetooth stack (patched by the test plugin) on the
+          # versions pinned by Home Assistant itself: newer releases dropped
+          # attributes the fixtures patch.
+          HA_DIR=$(python -c "import homeassistant, os; print(os.path.dirname(homeassistant.__file__))")
+          PINS=$(grep -iE "^(habluetooth|bleak|bleak-retry-connector|bluetooth-adapters|bluetooth-auto-recovery|bluetooth-data-tools|dbus-fast)==" "$HA_DIR/package_constraints.txt" || true)
+          if [ -n "$PINS" ]; then pip install $PINS; fi
+          pip freeze | grep -iE "^(homeassistant|pytest-homeassistant|pytest|habluetooth)==" | tee versions.txt
 
       - name: Run Home Assistant tests
         run: |
